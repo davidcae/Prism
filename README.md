@@ -52,6 +52,19 @@ Prism changes how your desktop works:
 Prism has no feature that connects to the internet. It is a personal project that has had little
 testing on other computers, so use it at your own risk.
 
+## Install
+
+On 64-bit Windows 11, download
+[PrismSetup.exe](https://github.com/davidcae/Prism/releases/latest/download/PrismSetup.exe)
+and run it. It installs for your user only, needs no administrator password, and
+can be removed in Windows Settings under **Installed apps**.
+
+The installer is not code-signed, so Windows may say it protected your PC. If you
+trust this project, choose **More info**, then **Run anyway**.
+
+Uninstalling leaves your settings and recently opened folders in
+`%LOCALAPPDATA%\PrismBar`. Delete that folder to remove them too.
+
 ## Build
 
 With [Rust](https://rustup.rs) installed, on Windows 11:
@@ -63,6 +76,9 @@ cargo build --release
 The program is `target\release\prism.exe`.
 
 ## Optional: open folders in Prism Files
+
+This works only with a copy you built from source; the installer does not
+include it.
 
 ```powershell
 .\folder-handler.ps1
