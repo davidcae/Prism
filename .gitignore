@@ -1,0 +1,9 @@
+/target
+# Private working notes, kept on this PC only
+/CLAUDE.md
+/CLAUDE_HANDOFF.md
+/Prism-for-Claude.txt
+# Local copy of this PC's old folder setting, used by folder-handler.ps1 -Undo
+/folder-handler-backup
+# Local renders; the pictures for the README are in docs
+/*.png
