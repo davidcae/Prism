@@ -1147,12 +1147,25 @@ impl Files {
 mod tests {
     use super::*;
 
+    fn long_name(path: &Path) -> PathBuf {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::GetLongPathNameW;
+        let short: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let mut long = [0u16; 1024];
+        let n = unsafe { GetLongPathNameW(short.as_ptr(), long.as_mut_ptr(), 1024) } as usize;
+        assert!(n > 0 && n < long.len());
+        PathBuf::from(String::from_utf16_lossy(&long[..n]))
+    }
+
     // Everything a drop does, short of Windows carrying the drag itself.
     #[test]
     fn files_dropped_on_a_folder_move_into_it() {
         let root = std::env::temp_dir().join(format!("prism-drop-{}", std::process::id()));
         std::fs::create_dir_all(root.join("into")).unwrap();
         std::fs::write(root.join("a b.txt"), "x").unwrap();
+        // Dropped files come back with full names, so the folder needs them too:
+        // a temp path can be in the short form, such as RUNNER~1.
+        let root = long_name(&root);
         unsafe {
             let _ = windows::Win32::System::Ole::OleInitialize(None);
             let data = shell::data_object(&[root.join("a b.txt")]).unwrap();
