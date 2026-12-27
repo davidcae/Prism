@@ -425,17 +425,17 @@ pub fn render(s: &Settings, f: &Fonts, k: f32, data: &media::Data, hub: &Hub) ->
     let accent = readable(s.style.accent);
     let fg = [251, 249, 255];
     let muted = [203, 202, 214];
-    let panel = s.tint.map(|c| c / 2 + 12);
+    let panel = s.surface();
     let box_at = |im: &mut Image, x, y, w, h, r: f32, c, a| {
         // Only the window is glass. What sits on it is a plain fill.
         let window = h == 452;
         let glass = s.glass_enabled() && window;
         let alpha = if glass {
-            0.56 + s.effective_opacity() as f32 / 1020.
+            0.9
         } else if window {
             1.
         } else if h >= 395 && s.glass_enabled() {
-            0.40
+            0.14
         } else {
             a
         };
@@ -459,7 +459,7 @@ pub fn render(s: &Settings, f: &Fonts, k: f32, data: &media::Data, hub: &Hub) ->
         text(im, label, x, y, 17., if active { INK } else { fg });
     };
     let tab = hub.tab;
-    box_at(&mut im, 0, 0, 452, 452, 24., [18, 17, 24], 0.97);
+    box_at(&mut im, 0, 0, 452, 452, 24., panel, 0.97);
     text(&mut im, NAMES[tab], 144, 24, 22., fg);
     icon_at(&mut im, "\u{e713}", 383, 23, 17., fg);
     icon_at(&mut im, "\u{e711}", 425, 23, 14., fg);

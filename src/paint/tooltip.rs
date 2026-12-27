@@ -122,7 +122,7 @@ impl Tooltip {
         let w = (width + 26. * k).ceil() as i32;
         let h = (34. * k).round() as i32;
         let mut image = Image::blank(w, h);
-        image.panel(0, 0, w, h, 12. * k, [29, 29, 36], 1., s.glass_enabled());
+        image.panel(0, 0, w, h, 12. * k, s.surface(), 1., s.glass_enabled());
         image.text(&fonts.0, &line, w / 2, h / 2, size, 1.);
         let r = screens::bounds();
         let x = (cx - w / 2).clamp(r.left, (r.right - w).max(r.left));

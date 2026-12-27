@@ -406,7 +406,7 @@ impl<'a> Glass<'a> {
                 if self.cols > 0 {
                     // Refract inward along the surface normal. Stronger curvature pulls
                     // a wider part of the background into the edge of each capsule.
-                    let delta = hh * 0.52 * bend;
+                    let delta = hh * 0.52 * bend * s.style.refraction as f32 / 50.;
                     let sx = (x - nx * delta) / im.w as f32;
                     let sy = v - ny * delta / h as f32;
                     let soft = self.lookup(&self.soft, sx, sy);
@@ -418,7 +418,8 @@ impl<'a> Glass<'a> {
                     let mix = strength * (0.80 + 0.20 * bend);
                     alpha = (tint + (1. - tint) * mix).min(0.82_f32.max(opacity));
                     for k in 0..3 {
-                        let reflected = (env[k] + 0.17 * (env[k] - luma)).clamp(0., 255.);
+                        let reflected = (env[k] + 0.0034 * s.style.colour as f32 * (env[k] - luma))
+                            .clamp(0., 255.);
                         color[k] =
                             (color[k] * tint + reflected * (alpha - tint)) / alpha.max(0.001);
                     }

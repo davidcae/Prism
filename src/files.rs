@@ -1205,7 +1205,14 @@ impl Files {
     }
     fn palette(&self) -> draw::Palette {
         let accent = self.look.accent.unwrap_or(self.s.style.accent);
-        draw::palette(self.look.theme, accent)
+        let mut palette = draw::palette(self.look.theme, accent);
+        // The dark theme takes the bar's colour, a shade deeper behind the files.
+        if self.look.theme == 0 {
+            let surface = self.s.surface();
+            palette.back = surface.map(|c| (c as u32 * 3 / 4) as u8);
+            palette.field = surface;
+        }
+        palette
     }
 
     unsafe fn selected(&self) -> Vec<PathBuf> {

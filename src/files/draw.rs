@@ -588,13 +588,24 @@ impl Files {
         let mut im = Image::blank(g.w, g.h);
         // In glass mode the desktop shows through the sidebar only.
         if glass {
-            fill(&mut im, [0, 0, side, g.h], 0., pal.back, 0.72);
+            // Nearly solid, so the sidebar keeps the bar's colour.
+            fill(&mut im, [0, 0, side, g.h], 0., pal.field, 0.92);
         } else {
             solid(&mut im, g.w, [0, 0, side, g.h], pal.back);
         }
         solid(&mut im, g.w, [side, 0, g.w - side, g.h], pal.back);
         let panel = [g.px(8.), g.px(8.), side - g.px(12.), g.h - g.px(16.)];
-        fill(&mut im, panel, 14. * k * g.round, pal.ink, 0.055);
+        // With glass on, the sidebar gets the bar's lit edge.
+        im.panel(
+            panel[0],
+            panel[1],
+            panel[2],
+            panel[3],
+            14. * k * g.round,
+            pal.ink,
+            0.055,
+            glass,
+        );
         self.draw_side(&mut im, accent);
         self.draw_tabs(&mut im, accent);
         self.draw_toolbar(&mut im);

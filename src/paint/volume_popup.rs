@@ -42,6 +42,7 @@ pub struct Place {
     pub y: i32,
     pub top: bool,
     pub glass: bool,
+    pub surface: [u8; 3],
     pub accent: [u8; 3],
 }
 
@@ -86,7 +87,7 @@ fn draw(level: u32, muted: bool, place: Place, f: &Fonts, k: f32) -> Image {
     let white = [255; 3];
     let mut im = Image::blank(w, h);
     let alpha = if place.glass { 0.9 } else { 1. };
-    im.panel(0, 0, w, h, h as f32 / 2., [22, 23, 28], alpha, place.glass);
+    im.panel(0, 0, w, h, h as f32 / 2., place.surface, alpha, place.glass);
     im.ink(
         &f.1,
         glyph(level, muted),
@@ -290,6 +291,7 @@ pub fn preview(s: &Settings, f: &Fonts, path: &str) {
         y: 0,
         top: false,
         glass: s.glass_enabled(),
+        surface: s.surface(),
         accent: s.style.accent,
     };
     draw(46, false, place, f, 1.).save(path);

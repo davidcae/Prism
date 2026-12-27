@@ -80,7 +80,7 @@ fn draw(icons: &[Icon], hover: Option<Spot>, s: &Settings, f: &Fonts, k: f32) ->
     let muted = [160, 163, 176];
     let mut im = Image::blank(w, h);
     let alpha = if glass { 0.88 } else { 1. };
-    im.panel(0, 0, w, h, 18. * k, [22, 23, 28], alpha, glass);
+    im.panel(0, 0, w, h, 18. * k, s.surface(), alpha, glass);
     let light = |im: &mut Image, r: [i32; 4]| {
         im.panel(r[0], r[1], r[2], r[3], 12. * k, ink, 0.08, false);
         im.panel(r[0], r[1], r[2], r[3], 12. * k, s.style.accent, 0.2, false);
@@ -163,6 +163,7 @@ struct Panel<'a> {
     above: bool,
     screen: RECT,
     frame: RECT,
+    still: std::cell::OnceCell<Option<std::rc::Rc<liquid::Still>>>,
     k: f32,
     // A first click, waiting to see whether a second makes it a double one.
     clicked: Option<(usize, Instant)>,
@@ -208,7 +209,12 @@ impl Panel<'_> {
 
     unsafe fn show(&self, alpha: u8, shift: i32) {
         let m = (SHADE * self.k).round() as i32;
-        let picture = draw(&self.icons, self.hover, self.s, self.f, self.k);
+        let still = self
+            .still
+            .get_or_init(|| liquid::Still::take(self.frame, self.k, self.s));
+        let picture = liquid::behind(still.as_ref(), (self.frame.left, self.frame.top), || {
+            draw(&self.icons, self.hover, self.s, self.f, self.k)
+        });
         let image = shaded(&picture, m, self.k);
         let at = Layout {
             x: self.frame.left - m,
@@ -355,6 +361,7 @@ pub unsafe fn track(owner: HWND, at: POINT, s: &Settings, f: &Fonts) -> Outcome 
         hwnd,
         icons: shown(),
         hover: None,
+        still: Default::default(),
         at,
         above: !s.top,
         screen: info.rcMonitor,

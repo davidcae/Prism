@@ -1096,6 +1096,7 @@ unsafe fn run_bar(
                 y: if s.top { l.y + l.h } else { l.y },
                 top: s.top,
                 glass: s.glass_enabled(),
+                surface: s.surface(),
                 accent: s.style.accent,
             });
         }

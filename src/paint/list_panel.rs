@@ -80,7 +80,7 @@ fn draw(c: &Content, first: usize, hover: Option<Act>, s: &Settings, f: &Fonts, 
     let muted = [160, 163, 176];
     let mut im = Image::blank(w, h);
     let alpha = if glass { 0.9 } else { 1. };
-    im.panel(0, 0, w, h, 18. * k, [22, 23, 28], alpha, glass);
+    im.panel(0, 0, w, h, 18. * k, s.surface(), alpha, glass);
     // Text from the left edge; `ink` itself centres.
     let text = |im: &mut Image, t: &str, x: i32, y: i32, size: f32, colour, room: i32| {
         let font = &f.0;

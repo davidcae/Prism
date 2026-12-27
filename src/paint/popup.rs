@@ -30,6 +30,7 @@ struct Open<'a> {
     k: f32,
     s: &'a Settings,
     f: &'a Fonts,
+    still: Option<std::rc::Rc<liquid::Still>>,
 }
 
 impl Open<'_> {
@@ -48,7 +49,13 @@ impl Open<'_> {
             bottom: y + h,
         };
         let m = (SHADE * self.k).round() as i32;
-        let image = shaded(&view.draw(self.s, self.f, self.k), m, self.k);
+        if unsafe { IsWindowVisible(self.hwnd) } == 0 && self.still.is_none() {
+            self.still = unsafe { liquid::Still::take(self.frame, self.k, self.s) };
+        }
+        let picture = liquid::behind(self.still.as_ref(), (x, y), || {
+            view.draw(self.s, self.f, self.k)
+        });
+        let image = shaded(&picture, m, self.k);
         let layout = Layout {
             x: x - m,
             y: y - m + shift,
@@ -106,6 +113,7 @@ pub(super) unsafe fn run(owner: HWND, at: POINT, s: &Settings, f: &Fonts, view: 
         k: screens::dpi() as f32 / 96.,
         s,
         f,
+        still: None,
     };
     let away = if s.top { -1. } else { 1. } * 9. * open.k;
     let frames: &[(u8, f32)] = if s.animate {

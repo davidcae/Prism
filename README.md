@@ -13,7 +13,8 @@ file explorer, all customized from one Settings window.
 - **Three layouts:** a floating dock, a full-width bar, or separate "Rose" pills,
   at the top or bottom of each display.
 - **Liquid Glass or solid:** one switch for the whole of Prism, with your choice
-  of tint, accent, size, spacing and motion.
+  of tint, accent, size, spacing and motion. A Glass page adjusts clarity, blur,
+  refraction and colour, and every window takes the taskbar's tint.
 - **Your pins:** imports the apps pinned to your Windows taskbar.
 - **Prism Start:** opens with the Windows key. It searches your apps, files and
   folders, opens a full path you paste, and has the power options. To search files it reads their names in

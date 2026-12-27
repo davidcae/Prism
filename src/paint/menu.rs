@@ -195,6 +195,7 @@ struct Level {
     full: i32,
     scroll: i32,
     hover: Option<usize>,
+    still: Option<std::rc::Rc<liquid::Still>>,
 }
 impl Level {
     fn measure(items: Vec<Entry>, f: &Fonts, k: f32) -> Self {
@@ -215,6 +216,7 @@ impl Level {
             .collect();
         let w = widest.min(WIDTH.1 * k).ceil() as i32;
         Self {
+            still: None,
             hwnd: null_mut(),
             items,
             rows,
@@ -273,7 +275,7 @@ impl Level {
         let (back, ink, muted) = if s.light {
             ([250, 250, 252], [28, 29, 34], [104, 106, 118])
         } else {
-            ([22, 23, 28], WHITE, MUTED)
+            (s.surface(), WHITE, MUTED)
         };
         im.panel(0, 0, w, h, CORNER * k, back, alpha, glass);
         let ticked = self.items.iter().any(|e| e.checked);
@@ -337,7 +339,12 @@ impl Level {
     // `shift` moves the picture while it opens; `frame` stays where it rests.
     unsafe fn show(&self, s: &Settings, f: &Fonts, k: f32, alpha: u8, shift: i32) {
         let m = (SHADE * k).round() as i32;
-        let image = shaded(&self.draw(s, f, k), m, k);
+        let picture = liquid::behind(
+            self.still.as_ref(),
+            (self.frame.left, self.frame.top),
+            || self.draw(s, f, k),
+        );
+        let image = shaded(&picture, m, k);
         let at = Layout {
             x: self.frame.left - m,
             y: self.frame.top - m + shift,
@@ -423,6 +430,7 @@ impl Open<'_> {
         if next.hwnd.is_null() {
             return;
         }
+        next.still = liquid::Still::take(next.frame, self.k, self.s);
         next.show(self.s, self.f, self.k, 255, 0);
         ShowWindow(next.hwnd, SW_SHOWNOACTIVATE);
         self.levels.push(next);
@@ -580,6 +588,7 @@ pub unsafe fn track(m: HMENU, owner: HWND, p: POINT, s: &Settings, f: &Fonts) ->
     } else {
         &[(255, 0.)]
     };
+    first.still = liquid::Still::take(first.frame, k, s);
     for (i, &(alpha, left)) in frames.iter().enumerate() {
         first.show(s, f, k, alpha, (away * left).round() as i32);
         if i == 0 {

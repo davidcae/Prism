@@ -166,7 +166,7 @@ impl View for Calendar {
         let faint = [95, 98, 110];
         let mut im = Image::blank(w, h);
         let alpha = if glass { 0.9 } else { 1. };
-        im.panel(0, 0, w, h, 18. * k, [22, 23, 28], alpha, glass);
+        im.panel(0, 0, w, h, 18. * k, s.surface(), alpha, glass);
         // Text from the left edge; `ink` itself centres.
         let left = |im: &mut Image, t: &str, x: i32, y: i32, size: f32, colour| {
             let face = f.0.as_scaled(size * k);

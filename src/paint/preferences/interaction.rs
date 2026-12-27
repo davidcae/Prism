@@ -31,7 +31,7 @@ impl Preferences {
                 return grid(17, 123, 167, SIDE, 167, SIDE - 1, 1, PAGES.len() as i32)
                     .or_else(|| hit(20, 486, 155, 38))
                     .or_else(|| {
-                        if self.page < 3 {
+                        if self.page < 3 || self.page == GLASS {
                             grid(115, 406, 65, 36, 65, 35, 1, 2)
                         } else {
                             None
@@ -78,7 +78,7 @@ impl Preferences {
                 (0, 0) | (1, 0) => grid(392, top, 98, 33, 98, 33, 3, 1),
                 (1, 1) => grid(392, top, 49, 33, 49, 33, 6, 1),
                 (0, 3) => grid(392, top, 147, 33, 147, 33, 2, 1),
-                (0, 4..=6) | (1, 2) | (2, 0 | 1 | 5 | 6) => hit(640, top, 50, 33),
+                (0, 4..=6) | (GLASS, 0) | (2, 0 | 1 | 5 | 6) => hit(640, top, 50, 33),
                 _ => None,
             };
         }

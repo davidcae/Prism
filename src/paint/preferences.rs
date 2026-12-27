@@ -22,16 +22,19 @@ const SWATCH: [[u8; 3]; 6] = [
     [236, 166, 63],
 ];
 const ACCENT: [u8; 3] = [0, 122, 255];
-const SLIDERS: [(i32, &str, u32, u32); 9] = [
+const SLIDERS: [(i32, &str, u32, u32); 12] = [
     (248, "Size", 26, 96),
     (291, "Edge gap", 0, 64),
-    (332, "Opacity", 20, 100),
+    (291, "Opacity", 20, 100),
     (332, "Zoom", 0, 50),
     (375, "Speed", 50, 160),
-    (375, "Diffusion", 0, 100),
-    (420, "Icon size", 55, 120),
-    (463, "Spacing", 0, 24),
-    (291, "Reflection", 0, 100),
+    (332, "Blur", 0, 100),
+    (291, "Icon size", 55, 120),
+    (334, "Spacing", 0, 24),
+    (375, "Reflection", 0, 100),
+    (420, "Refraction", 0, 100),
+    (463, "Colour", 0, 100),
+    (248, "Clear to tinted", 0, 100),
 ];
 enum Transition {
     Enter,
@@ -49,6 +52,9 @@ pub struct Preferences {
     media: media::Data,
     hub: hub::Hub,
     player_base: Option<Image>,
+    // Start and Home's glass, and where on the screen they opened.
+    still: Option<std::rc::Rc<liquid::Still>>,
+    still_at: (i32, i32),
     left_anchor: bool,
     last_minute: u16,
     slide_dir: i32,
@@ -82,7 +88,7 @@ unsafe extern "system" fn window(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESU
         _ => DefWindowProcW(h, m, w, l),
     }
 }
-fn values(s: &Settings) -> [u32; 9] {
+fn values(s: &Settings) -> [u32; 12] {
     [
         s.height,
         s.gap,
@@ -93,6 +99,9 @@ fn values(s: &Settings) -> [u32; 9] {
         s.style.scale,
         s.style.spacing,
         s.reflection_strength(),
+        s.style.refraction,
+        s.style.colour,
+        tinted(s),
     ]
 }
 fn slide(s: &mut Settings, i: usize, x: i32) {
@@ -107,6 +116,13 @@ fn slide(s: &mut Settings, i: usize, x: i32) {
         5 => s.diffusion = value,
         8 if s.rose => s.style.reflection = value,
         8 => s.reflection = value,
+        9 => s.style.refraction = value,
+        10 => s.style.colour = value,
+        // Like Apple's one slider: clearer and sharper, or frosted and tinted.
+        11 => {
+            s.set_opacity((((20 + value * 80 / 100) * 255 + 50) / 100) as u8);
+            s.diffusion = 8 + value * 92 / 100;
+        }
         6 => s.style.scale = value,
         _ => {
             s.sync_sections();
@@ -115,7 +131,7 @@ fn slide(s: &mut Settings, i: usize, x: i32) {
         }
     }
 }
-const PAGES: [&str; 8] = [
+const PAGES: [&str; 9] = [
     "Dock",
     "Appearance",
     "Motion",
@@ -124,11 +140,17 @@ const PAGES: [&str; 8] = [
     "Media",
     "Behavior",
     "Files",
+    "Glass",
 ];
 const BEHAVIOR: usize = 6;
 const FILES: usize = 7;
-// The height of one page's row in the sidebar.
-const SIDE: i32 = 34;
+const GLASS: usize = 8;
+// Where the Clear to tinted slider sits, read back from the opacity.
+fn tinted(s: &Settings) -> u32 {
+    let opacity = (s.effective_opacity() as u32 * 100 + 127) / 255;
+    (opacity.saturating_sub(20) * 100 + 40) / 80
+}
+const SIDE: i32 = 31;
 type Switch = fn(&mut Settings) -> &mut bool;
 // The switches that have no place on the other pages.
 const BEHAVIORS: [(&str, Switch); 18] = [
@@ -203,16 +225,15 @@ fn enabled(s: &Settings, i: usize) -> bool {
         1 => !s.full,
         3 => s.animate && s.magnify,
         4 => s.animate,
-        2 | 8 => s.glass_enabled(),
-        5 => s.glass_enabled() && !s.native_blur(),
-
+        2 | 8 | 11 => s.glass_enabled(),
+        5 | 9 | 10 => s.glass_enabled() && !s.native_blur(),
         _ => true,
     }
 }
 fn page_of(i: usize) -> usize {
-    [0, 0, 1, 2, 2, 1, 1, 1, 2][i]
+    [0, 0, GLASS, 2, 2, GLASS, 1, 1, GLASS, GLASS, GLASS, GLASS][i]
 }
-fn background(k: f32, page: usize, glass: bool) -> Image {
+fn background(k: f32, page: usize, glass: bool, surface: [u8; 3]) -> Image {
     let px = |n: i32| (n as f32 * k).round() as i32;
     let mut image = Image::blank(px(W), px(H));
     let frame = |im: &mut Image, x, y, w, h, r, c, a, g| {
@@ -225,7 +246,7 @@ fn background(k: f32, page: usize, glass: bool) -> Image {
         W,
         H,
         26.,
-        [22, 23, 28],
+        surface,
         if glass { 0.88 } else { 1. },
         glass,
     );
@@ -294,22 +315,23 @@ fn background(k: f32, page: usize, glass: bool) -> Image {
     image
 }
 thread_local! {
-    static SURFACE:std::cell::RefCell<Option<(f32,usize,bool,Image)>>=const{std::cell::RefCell::new(None)};
+    static SURFACE:std::cell::RefCell<Option<(f32,usize,bool,[u8;3],Image)>>=const{std::cell::RefCell::new(None)};
 }
 fn render(s: &Settings, f: &Fonts, k: f32, failed: bool, page: usize) -> Image {
     let px = |n: i32| (n as f32 * k).round() as i32;
     let mut img = SURFACE.with_borrow_mut(|cache| {
-        if cache.as_ref().is_none_or(|(scale, p, glass, _)| {
-            *scale != k || *p != page || *glass != s.glass_enabled()
+        if cache.as_ref().is_none_or(|(scale, p, glass, surface, _)| {
+            (*scale, *p, *glass, *surface) != (k, page, s.glass_enabled(), s.surface())
         }) {
             *cache = Some((
                 k,
                 page,
                 s.glass_enabled(),
-                background(k, page, s.glass_enabled()),
+                s.surface(),
+                background(k, page, s.glass_enabled(), s.surface()),
             ));
         }
-        cache.as_ref().unwrap().3.clone()
+        cache.as_ref().unwrap().4.clone()
     });
     let rect = |im: &mut Image, x, y, w, h, r: i32, c, alpha| {
         im.panel(px(x), px(y), px(w), px(h), r as f32 * k, c, alpha, false)
@@ -349,9 +371,9 @@ fn render(s: &Settings, f: &Fonts, k: f32, failed: bool, page: usize) -> Image {
         if page == i {
             img.panel(
                 px(17),
-                px(y - 16),
+                px(y - 15),
                 px(167),
-                px(32),
+                px(30),
                 16. * k,
                 s.style.accent,
                 0.28,
@@ -362,7 +384,7 @@ fn render(s: &Settings, f: &Fonts, k: f32, failed: bool, page: usize) -> Image {
             &f.1,
             [
                 "\u{e7f4}", "\u{e790}", "\u{e945}", "\u{e9e9}", "\u{e8a9}", "\u{e8d6}", "\u{e762}",
-                "\u{e8b7}",
+                "\u{e8b7}", "\u{e81e}",
             ][i],
             px(32),
             px(y),
@@ -657,10 +679,12 @@ fn render(s: &Settings, f: &Fonts, k: f32, failed: bool, page: usize) -> Image {
                 }
                 rect(&mut img, x - 10, 238, 20, 20, 10, SWATCH[i], 1.);
             }
+        }
+        GLASS => {
             toggle(
                 &mut img,
                 "Liquid Glass across Prism",
-                291,
+                205,
                 s.glass_enabled(),
             );
         }
@@ -985,7 +1009,9 @@ impl Preferences {
     fn image(&mut self, s: &Settings, f: &Fonts) -> Image {
         self.player_base = None;
         if self.page == 5 {
-            let mut frame = hub::render(s, f, self.scale, &self.media, &self.hub);
+            let mut frame = liquid::behind(self.still.as_ref(), self.still_at, || {
+                hub::render(s, f, self.scale, &self.media, &self.hub)
+            });
             if self.hub.tab == PLAYER {
                 self.player_base = Some(frame.clone());
                 self.hub.tick(s, &self.media);
@@ -1149,6 +1175,7 @@ impl Preferences {
         render(s, f, 1., false, 2).save("target/motion.png");
         render(s, f, 1., false, 3).save("controls-preview.png");
         render(s, f, 1., false, BEHAVIOR).save("target/behavior.png");
+        render(s, f, 1., false, GLASS).save("target/glass-page.png");
         for tab in 0..3 {
             let mut frame = render(s, f, 1., false, FILES);
             let saved = Default::default();
@@ -1314,6 +1341,19 @@ impl Preferences {
             PAGES[self.page]
         };
         SetWindowTextW(self.hwnd, wide(&format!("Prism - {label}")).as_ptr());
+        if self.page != 5 {
+            self.still = None;
+        } else if IsWindowVisible(self.hwnd) == 0 {
+            let side = (452. * self.scale) as i32;
+            let window = RECT {
+                left: r.left,
+                top: r.top,
+                right: r.left + side,
+                bottom: r.top + side,
+            };
+            self.still = liquid::Still::take(window, self.scale, s);
+            self.still_at = (r.left, r.top);
+        }
         let img = self.image(s, f);
         let layout = Layout {
             x: r.left,
@@ -1816,7 +1856,10 @@ impl Preferences {
                             self.present(s, f, false, true);
                         }
                     }
-                    if self.page < 3 && (115..180).contains(&x) && (406..478).contains(&y) {
+                    if (self.page < 3 || self.page == GLASS)
+                        && (115..180).contains(&x)
+                        && (406..478).contains(&y)
+                    {
                         use windows_sys::Win32::UI::Controls::Dialogs::*;
                         let c = if y < 442 {
                             &mut s.style.accent
@@ -1921,7 +1964,7 @@ impl Preferences {
                         (0, 6) | (2, 1) if x >= 640 => s.magnify = !s.magnify,
                         (1, 0) => s.radius = [0, 23, 50][((x - 392) / 98).clamp(0, 2) as usize],
                         (1, 1) => s.tint = COLORS[((x - 392) / 49).clamp(0, 5) as usize],
-                        (1, 2) if x >= 640 => s.set_glass(!s.glass_enabled()),
+                        (GLASS, 0) if x >= 640 => s.set_glass(!s.glass_enabled()),
                         (2, 0) if x >= 640 => s.animate = !s.animate,
                         (2, 5) if x >= 640 => {
                             let style = if s.rose {
@@ -1972,6 +2015,16 @@ impl Preferences {
 mod tests {
 
     use super::*;
+    #[test]
+    fn the_clear_to_tinted_slider_reads_back() {
+        let mut s = Settings::default();
+        for (x, value) in [(402, 0), (511, 50), (620, 100)] {
+            slide(&mut s, 11, x);
+            assert!(tinted(&s).abs_diff(value) <= 1);
+        }
+        assert_eq!(s.diffusion, 100);
+        assert!(!s.style.custom);
+    }
     #[test]
     fn behavior_switches_change_only_their_own_setting() {
         let saved = |s: &Settings| serde_json::to_value(s).unwrap();

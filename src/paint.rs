@@ -261,6 +261,9 @@ impl Image {
         alpha: f32,
         glass: bool,
     ) {
+        if glass && liquid::panel(self, x, y, w, h, r, c) {
+            return;
+        }
         for j in 0..h {
             for i in 0..w {
                 let dx = (i as f32 + 0.5 - w as f32 / 2.).abs() - w as f32 / 2. + r;
@@ -281,7 +284,8 @@ impl Image {
                         r.min(hw).min(hh),
                     );
                     let v = (j as f32 + 0.5) / h as f32;
-                    let light = 0.03 * (1. - v).powi(4) + liquid::rim(nx, ny, d, 1.);
+                    let frame = (1.2 - d).clamp(0., 1.) * 0.07;
+                    let light = 0.03 * (1. - v).powi(4) + frame + liquid::rim(nx, ny, d, 1.);
                     self.pixel(x + i, y + j, [255; 3], light.min(1.) * coverage);
                 }
             }
@@ -871,7 +875,7 @@ pub fn liquid_preview(fonts: &Fonts, s: &Settings, apps: &[App]) {
     };
     // What is behind, the corner shape (None keeps the saved one), and glass.
     // The last flag hovers one button, presses another and marks apps running.
-    let rows: [(u8, Option<u32>, bool, bool); 10] = [
+    let rows: [(u8, Option<u32>, bool, bool); 11] = [
         (0, None, false, false),
         (0, None, true, false),
         (0, Some(50), true, false),
@@ -882,6 +886,8 @@ pub fn liquid_preview(fonts: &Fonts, s: &Settings, apps: &[App]) {
         (3, Some(50), true, false),
         (0, None, true, true),
         (1, Some(50), true, true),
+        // Text behind, to see it fold into the bevel.
+        (4, Some(50), true, false),
     ];
     let mut sheet = Image::blank(w, row * rows.len() as i32);
     for (n, &(behind, radius, glass, busy)) in rows.iter().enumerate() {
@@ -919,11 +925,19 @@ pub fn liquid_preview(fonts: &Fonts, s: &Settings, apps: &[App]) {
                     }
                     // Nearly white.
                     2 => [236, 238, 242],
+                    // Dark, for the text below.
+                    4 => [32, 31, 27],
                     // Hard edged stripes.
                     _ => [[40, 120, 230], [250, 190, 60], [40, 180, 120]]
                         [((i + j) / 14 % 3) as usize],
                 };
                 desktop.pixel(i, j, c, 1.);
+            }
+        }
+        if behind == 4 {
+            for y in [6, 26, 46] {
+                let line = "Learn about the design and history of this place   ".repeat(4);
+                desktop.text(&fonts.0, &line, w / 2, y, 17., 1.);
             }
         }
         let pixels = desktop

@@ -36,6 +36,10 @@ pub struct Style {
     other_opacity: u8,
     other_diffusion: u32,
     pub reflection: u32,
+    // Liquid Glass: how far the bevel bends light, and how rich colours look
+    // through it. 50 is the middle for both.
+    pub refraction: u32,
+    pub colour: u32,
 }
 impl Default for Style {
     fn default() -> Self {
@@ -52,6 +56,8 @@ impl Default for Style {
             other_opacity: 145,
             other_diffusion: 65,
             reflection: 65,
+            refraction: 50,
+            colour: 50,
         }
     }
 }
@@ -93,6 +99,19 @@ impl Settings {
     }
     pub fn native_blur(&self) -> bool {
         self.glass_enabled() && self.blur && !self.rose
+    }
+    // The colour of every other Prism window, so it matches the bar: the tint,
+    // greyed a little under glass, and never so pale that white text is lost.
+    pub fn surface(&self) -> [u8; 3] {
+        let grey = [72, 66, 76];
+        std::array::from_fn(|k| {
+            let c = if self.glass_enabled() {
+                ((self.tint[k] as u32 + grey[k]) / 2) as u8
+            } else {
+                self.tint[k]
+            };
+            c.min(110)
+        })
     }
     pub fn set_glass(&mut self, enabled: bool) {
         if enabled && self.rose && !self.style.glass {
@@ -158,6 +177,8 @@ impl Settings {
         self.style.spacing = self.style.spacing.min(24);
         self.style.other_diffusion = self.style.other_diffusion.min(100);
         self.style.reflection = self.style.reflection.min(100);
+        self.style.refraction = self.style.refraction.min(100);
+        self.style.colour = self.style.colour.min(100);
         self.style.scale = self.style.scale.clamp(55, 120);
         self.height = self.height.clamp(26, 96);
         self.gap = self.gap.min(200);
@@ -291,6 +312,21 @@ mod tests {
         assert!(s.glass_enabled() && s.style.glass);
         s.select_style(0);
         assert!(s.native_blur());
+    }
+    #[test]
+    fn settings_saved_before_the_glass_controls_get_their_middle() {
+        let old: Style = serde_json::from_str(r#"{"reflection":30}"#).unwrap();
+        assert_eq!((old.reflection, old.refraction, old.colour), (30, 50, 50));
+    }
+    #[test]
+    fn other_windows_follow_the_bar_colour_and_stay_dark() {
+        let mut s = Settings {
+            tint: [255, 250, 255],
+            ..Default::default()
+        };
+        assert_eq!(s.surface(), [110; 3]);
+        (s.tint, s.liquid_glass) = ([65, 32, 89], Some(false));
+        assert_eq!(s.surface(), [65, 32, 89]);
     }
     #[test]
     fn rose_uses_icons_for_new_and_existing_layouts() {

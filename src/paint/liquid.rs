@@ -3,6 +3,8 @@
 // through a thick, rounded piece of glass: clear and lightly frosted in the
 // middle, pulled inward around the bevel, with a thin lit rim.
 use super::*;
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -106,9 +108,10 @@ fn bend(depth: f32) -> f32 {
 // so two opposite corners flare while the other two nearly vanish.
 pub fn rim(nx: f32, ny: f32, d: f32, shine: f32) -> f32 {
     let facing = (nx * 0.55 + ny * 0.835).abs().min(1.);
-    let line = (1.4 - d).clamp(0., 1.) * (0.1 + 0.9 * facing.powi(4));
-    let glow = (-d.max(0.) / 2.5).exp() * facing.powi(6) * 0.24;
-    ((line + glow) * shine).min(0.95)
+    // A hairline, not a stroke: it only catches at the two lit corners.
+    let line = (1.2 - d).clamp(0., 1.) * (0.08 + 0.42 * facing.powi(6));
+    let glow = (-d.max(0.) / 3.).exp() * facing.powi(8) * 0.07;
+    ((line + glow) * shine).min(0.6)
 }
 
 // Distance inside a rounded rectangle and the outward direction at a point.
@@ -141,7 +144,7 @@ pub fn inset(height: i32, radius: f32) -> i32 {
 }
 
 pub fn frost_radius(s: &Settings, height: i32) -> i32 {
-    (s.diffusion as f32 / 100. * height as f32 * 0.14).round() as i32
+    (s.diffusion as f32 / 100. * height as f32 * 0.55).round() as i32
 }
 
 // Draw one piece of glass. `left` is measured from the bar's left edge, which is
@@ -158,20 +161,56 @@ pub fn lens(
     r: f32,
 ) {
     let inset = inset(h, r);
-    let (top, h) = (top + inset, h - 2 * inset);
+    let from = (b.x + left, b.y + inset);
+    pane(
+        im,
+        b,
+        s,
+        (left, top + inset),
+        from,
+        w,
+        h - 2 * inset,
+        r,
+        s.tint,
+    );
+}
+
+// The glass itself, drawn at `at` from the capture's `from`, in `colour`.
+#[allow(clippy::too_many_arguments)]
+fn pane(
+    im: &mut Image,
+    b: &Backdrop,
+    s: &Settings,
+    (left, top): (i32, i32),
+    from: (i32, i32),
+    w: i32,
+    h: i32,
+    r: f32,
+    colour: Rgb,
+) {
     let (hw, hh) = (w as f32 * 0.5, h as f32 * 0.5);
     let r = r.min(hw).min(hh);
+    let bending = s.style.refraction as f32 / 50.;
     // A narrow bevel keeps the middle calm; the bending stays at the edge.
-    let bevel = (h as f32 * 0.28).clamp(5., 18.).min(hw);
+    let bevel = ((h as f32 * 0.4).clamp(7., 26.) * (0.6 + bending * 0.4)).min(hw);
     let opacity = s.effective_opacity() as f32 / 255.;
-    // Even at full opacity the glass stays see-through; turning Liquid Glass
-    // off is the solid look.
-    let tint = 0.02 + 0.16 * opacity * opacity;
+    // From nearly clear to deeply tinted frost. Even at full opacity the glass
+    // stays see-through; turning Liquid Glass off is the solid look.
+    let tint = 0.02 + 0.64 * opacity * opacity;
+    let richness = 1. + s.style.colour as f32 / 100.;
     let shine = 0.35 + s.reflection_strength() as f32 / 100.;
-    let dark_tint = s.tint.iter().map(|&c| c as u32).sum::<u32>() <= 456;
-    let base = s.tint.map(|c| c as f32);
+    let dark_tint = !pale_colour(colour);
+    let base = colour.map(|c| c as f32);
     let luma = |c: [f32; 3]| c[0] * 0.21 + c[1] * 0.72 + c[2] * 0.07;
+    // The frame and highlights take a pale shade of the tint, not plain white.
+    let pale = base.map(|v| v + (255. - v) * 0.65);
     for j in 0..h {
+        // Lighter at the top, deeper from two thirds down.
+        let v = ((j as f32 + 0.5) / h as f32 / 0.65).min(1.);
+        let face = base.map(|c| {
+            let top = c + (255. - c) * 0.12;
+            top + (c * 0.7 - top) * v
+        });
         for i in 0..w {
             let (d, nx, ny) = edge(i as f32 + 0.5 - hw, j as f32 + 0.5 - hh, hw, hh, r);
             let coverage = (d + 0.5).clamp(0., 1.);
@@ -179,9 +218,13 @@ pub fn lens(
                 continue;
             }
             let depth = d / bevel;
-            let shift = if depth < 1. { bend(depth) * bevel } else { 0. };
-            let x = (b.x + left + i) as f32;
-            let y = (b.y + inset + j) as f32;
+            let shift = if depth < 1. {
+                bend(depth) * bevel * bending
+            } else {
+                0.
+            };
+            let x = (from.0 + i) as f32;
+            let y = (from.1 + j) as f32;
             // The outer bevel stays sharper than the face, so the bending reads.
             let clear = (1. - depth).clamp(0., 1.).powi(2) * 0.85;
             let sample = |scale: f32| {
@@ -197,12 +240,12 @@ pub fn lens(
             let mut c: [f32; 3] = sample(1.);
             // Colours separate slightly where the light bends hardest.
             if shift > 1.5 {
-                c[0] = sample(1.08)[0];
-                c[2] = sample(0.92)[2];
+                c[0] = sample(1.03)[0];
+                c[2] = sample(0.97)[2];
             }
             let grey = luma(c);
-            c = c.map(|v| (grey + (v - grey) * 1.4).clamp(0., 255.));
-            c = std::array::from_fn(|k| c[k] + (base[k] - c[k]) * tint);
+            c = c.map(|v| (grey + (v - grey) * richness).clamp(0., 255.));
+            c = std::array::from_fn(|k| c[k] + (face[k] - c[k]) * tint);
             // Keep the labels readable over whatever is behind.
             let level = luma(c) / 255.;
             if dark_tint {
@@ -211,18 +254,116 @@ pub fn lens(
                 // brings a little light of its own.
                 let veil = 0.14 * (1. - level);
                 c = c.map(|v| v * (1. - dim));
-                c = c.map(|v| v + (255. - v) * veil);
+                c = std::array::from_fn(|k| c[k] + (pale[k] - c[k]) * veil * 1.3);
             } else {
                 let lift = (0.62 - level).max(0.) * 0.65;
                 c = c.map(|v| v + (255. - v) * lift);
             }
             // A soft inner light all around gives the pane its thickness.
-            let inner = 0.02 + (1. - depth).clamp(0., 1.).powi(3) * 0.07;
+            let inner = 0.015 + (1. - depth).clamp(0., 1.).powi(3) * 0.035;
             let lit = inner + rim(nx, ny, d, shine) * (1. - inner);
+            // A faint frame in the tint's own shade, and a soft shading just
+            // inside it that gives the edge depth without a bright outline.
+            let frame = (1.2 - d).clamp(0., 1.) * 0.12;
+            let shade = (1. - (d - 2.).abs() / 1.8).max(0.) * 0.045;
+            c = std::array::from_fn(|k| (c[k] + (pale[k] - c[k]) * frame) * (1. - shade));
             let rgb = c.map(|v| (v + (255. - v) * lit).round() as u8);
             im.pixel(left + i, top + j, rgb, coverage);
         }
     }
+}
+
+fn pale_colour(c: Rgb) -> bool {
+    c.iter().map(|&c| c as u32).sum::<u32>() > 456
+}
+
+// The glass of a menu or panel: what was behind it as it opened.
+// shortcut: a still picture, so it does not follow video behind an open panel;
+// give these windows a Watch of their own if that shows.
+pub struct Still {
+    backdrop: Backdrop,
+    // The screen position of the capture's top left corner.
+    origin: (i32, i32),
+    s: Settings,
+}
+thread_local! {
+    // The glass behind the picture being drawn, and where that picture will be.
+    static BEHIND: RefCell<Option<(Rc<Still>, (i32, i32))>> = const { RefCell::new(None) };
+}
+impl Still {
+    // The bar's own glass. Panels hold rows of text, so they keep a little blur
+    // even when the bar has none.
+    fn material(s: &Settings, k: f32) -> (Settings, i32) {
+        let mut s = s.clone();
+        s.diffusion = s.diffusion.max(30);
+        let blur = frost_radius(&s, (s.height as f32 * k) as i32);
+        (s, blur)
+    }
+    pub fn new(
+        pixels: Vec<Rgb>,
+        w: i32,
+        h: i32,
+        origin: (i32, i32),
+        k: f32,
+        s: &Settings,
+    ) -> Rc<Self> {
+        let (s, blur) = Self::material(s, k);
+        Rc::new(Self {
+            backdrop: Backdrop::new(pixels, w, h, 0, 0, blur),
+            origin,
+            s,
+        })
+    }
+    // Call before the window is shown, so it is not in its own picture.
+    pub unsafe fn take(window: RECT, k: f32, s: &Settings) -> Option<Rc<Self>> {
+        if !s.glass_enabled() {
+            return None;
+        }
+        let margin = Self::material(s, k).1 * 3 + 2;
+        let mut info: MONITORINFO = zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(
+            MonitorFromRect(&window, MONITOR_DEFAULTTONEAREST),
+            &mut info,
+        );
+        let screen = info.rcMonitor;
+        let left = (window.left - margin).max(screen.left);
+        let top = (window.top - margin).max(screen.top);
+        let w = (window.right + margin).min(screen.right) - left;
+        let h = (window.bottom + margin).min(screen.bottom) - top;
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        // Let a window that has just closed leave the screen first.
+        DwmFlush();
+        let pixels = capture((left, top, w, h))?;
+        Some(Self::new(pixels, w, h, (left, top), k, s))
+    }
+}
+// Draws with `still` behind any glass panel, for a picture whose top left
+// corner will be `at` on the screen.
+pub fn behind<T>(still: Option<&Rc<Still>>, at: (i32, i32), draw: impl FnOnce() -> T) -> T {
+    BEHIND.set(still.map(|s| (s.clone(), at)));
+    let out = draw();
+    BEHIND.set(None);
+    out
+}
+// Draws a glass panel over what is behind, if there is a picture of it.
+pub(super) fn panel(im: &mut Image, x: i32, y: i32, w: i32, h: i32, r: f32, colour: Rgb) -> bool {
+    BEHIND.with_borrow(|behind| {
+        let Some((still, at)) = behind else {
+            return false;
+        };
+        let from = (at.0 + x - still.origin.0, at.1 + y - still.origin.1);
+        // Dark panels take the bar's tint; a light one keeps its own colour.
+        let colour = if pale_colour(colour) {
+            colour
+        } else {
+            still.s.tint
+        };
+        pane(im, &still.backdrop, &still.s, (x, y), from, w, h, r, colour);
+        true
+    })
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -378,12 +519,41 @@ mod tests {
     #[test]
     fn the_bevel_pulls_the_desktop_outward_from_the_middle() {
         let s = Settings::default();
-        let dark = draw(&s, &banded([0; 3]));
-        let lit = draw(&s, &banded([255; 3]));
-        // The rows above the band have black behind them, yet one shows it.
-        assert!((2..5).any(|y| pixel(&lit, 40, y)[1] > pixel(&dark, 40, y)[1] + 60));
+        // A band deeper than the edge rows, black or lit.
+        let band = |v: u8| {
+            let rows = |i| {
+                if (10..14).contains(&(i / 80)) {
+                    [v; 3]
+                } else {
+                    [0; 3]
+                }
+            };
+            Backdrop::new((0..80 * 32).map(rows).collect(), 80, 32, 0, 0, 0)
+        };
+        let dark = draw(&s, &band(0));
+        let lit = draw(&s, &band(255));
+        // The rows above the band have black behind them, yet the edge shows it.
+        assert!((2..9).any(|y| pixel(&lit, 40, y)[1] > pixel(&dark, 40, y)[1] + 40));
         // The flat middle does not move anything.
         assert_eq!(pixel(&lit, 40, 17), pixel(&dark, 40, 17));
+    }
+
+    #[test]
+    fn a_panel_is_glass_only_with_a_picture_of_what_is_behind() {
+        let s = Settings::default();
+        let still = Still::new(vec![[255, 0, 0]; 80 * 32], 80, 32, (10, 10), 1., &s);
+        let draw = |still: Option<&Rc<Still>>| {
+            behind(still, (10, 10), || {
+                let mut im = Image::blank(80, 32);
+                im.panel(0, 0, 80, 32, 8., [22, 23, 28], 1., true);
+                im
+            })
+        };
+        let (glass, flat) = (draw(Some(&still)), draw(None));
+        // It reaches the very top and bottom, and takes the colour behind.
+        assert!(pixel(&glass, 40, 0)[3] > 0 && pixel(&glass, 40, 31)[3] > 0);
+        assert!(pixel(&glass, 40, 16)[2] > pixel(&flat, 40, 16)[2] + 40);
+        assert_eq!(draw(None).data, flat.data);
     }
 
     #[test]
