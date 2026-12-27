@@ -50,7 +50,7 @@ impl Default for Look {
             glass: None,
             size: 1,
             rows: 1,
-            corners: 1,
+            corners: 2,
             side: 1,
             hidden_places: Vec::new(),
             pinned: true,

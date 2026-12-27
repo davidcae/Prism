@@ -117,7 +117,7 @@ pub(super) fn draw(img: &mut Image, s: &Settings, f: &Fonts, k: f32, saved: &Sav
             Kind::Switch => {
                 text(img, c.label, r[0], middle, 17., white, false);
                 let track = [r[0] + r[2] - 38, middle - 11, 38, 22];
-                let colour = if c.on { ACCENT } else { [78, 100, 119] };
+                let colour = if c.on { s.style.accent } else { [78, 100, 119] };
                 fill(img, track, 11, colour, 1.);
                 let knob = track[0] + if c.on { 18 } else { 2 };
                 fill(img, [knob, middle - 9, 18, 18], 9, white, 1.);

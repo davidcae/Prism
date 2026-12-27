@@ -21,7 +21,6 @@ const SWATCH: [[u8; 3]; 6] = [
     [233, 106, 144],
     [236, 166, 63],
 ];
-const ACCENT: [u8; 3] = [0, 122, 255];
 const SLIDERS: [(i32, &str, u32, u32); 12] = [
     (248, "Size", 26, 96),
     (291, "Edge gap", 0, 64),
@@ -250,7 +249,9 @@ fn background(k: f32, page: usize, glass: bool, surface: [u8; 3]) -> Image {
         if glass { 0.88 } else { 1. },
         glass,
     );
-    frame(&mut image, 10, 10, 181, H - 20, 16., [255; 3], 0.055, false);
+    // The sidebar is a card like Home's rail.
+    frame(&mut image, 10, 10, 181, H - 20, 16., [255; 3], 0.05, false);
+    image.lit_edge([px(10), px(10), px(181), px(H - 20)], k * 16.);
     if page == 3 {
         for i in 0..24 {
             frame(
@@ -439,7 +440,7 @@ fn render(s: &Settings, f: &Fonts, k: f32, failed: bool, page: usize) -> Image {
                 28,
                 16,
                 8,
-                if on { ACCENT } else { [85, 85, 96] },
+                if on { s.style.accent } else { [85, 85, 96] },
                 1.,
             );
             rect(
@@ -482,7 +483,7 @@ fn render(s: &Settings, f: &Fonts, k: f32, failed: bool, page: usize) -> Image {
             false,
         );
         label(img, "Reset", 562, 511, 16., white, true);
-        rect(img, 613, 497, 88, 28, 14, ACCENT, 0.37);
+        rect(img, 613, 497, 88, 28, 14, s.style.accent, 0.37);
         label(img, "Done", 657, 511, 16., white, true);
     };
     // The Files page draws itself over this.
@@ -506,7 +507,7 @@ fn render(s: &Settings, f: &Fonts, k: f32, failed: bool, page: usize) -> Image {
                 if applies { white } else { muted },
                 false,
             );
-            let track = if on { ACCENT } else { [78, 100, 119] };
+            let track = if on { s.style.accent } else { [78, 100, 119] };
             rect(&mut img, 650, y - 9, 34, 18, 9, track, alpha);
             let knob = if on { 668 } else { 652 };
             rect(&mut img, knob, y - 7, 14, 14, 7, white, alpha);
@@ -610,7 +611,7 @@ fn render(s: &Settings, f: &Fonts, k: f32, failed: bool, page: usize) -> Image {
             38,
             22,
             11,
-            if on { ACCENT } else { [78, 100, 119] },
+            if on { s.style.accent } else { [78, 100, 119] },
             1.,
         );
         rect(im, if on { 666 } else { 650 }, y - 9, 18, 18, 9, white, 1.);
@@ -674,7 +675,7 @@ fn render(s: &Settings, f: &Fonts, k: f32, failed: bool, page: usize) -> Image {
             for i in 0..6 {
                 let x = 416 + 49 * i as i32;
                 if s.tint == COLORS[i] {
-                    rect(&mut img, x - 15, 233, 30, 30, 15, ACCENT, 1.);
+                    rect(&mut img, x - 15, 233, 30, 30, 15, s.style.accent, 1.);
                     rect(&mut img, x - 13, 235, 26, 26, 13, white, 1.);
                 }
                 rect(&mut img, x - 10, 238, 20, 20, 10, SWATCH[i], 1.);

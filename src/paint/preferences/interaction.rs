@@ -208,11 +208,7 @@ impl Preferences {
         }
         f.dirty = false;
         let mut frame = base.clone();
-        let accent = if s.rose {
-            readable(s.style.accent)
-        } else {
-            ACCENT
-        };
+        let accent = readable(s.style.accent);
         let mut draw = |rect: Bounds, level: f32, pulse: f32| {
             let bounds = rect.map(|d| (d as f32 * self.scale).round() as i32);
             frame.highlight(

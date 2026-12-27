@@ -326,6 +326,45 @@ impl Files {
         DwmExtendFrameIntoClientArea(self.hwnd, &margins);
     }
 
+    // How far the window's own corners are rounded; 0 leaves them to Windows.
+    pub(super) fn corner(&self) -> i32 {
+        if self.hwnd.is_null() || self.look.corners == 0 || unsafe { IsZoomed(self.hwnd) } != 0 {
+            return 0;
+        }
+        // Around the cards, which sit 8 inside the window.
+        self.grid.px(14. * self.grid.round + 8.)
+    }
+
+    // Windows only rounds a little, so past that the window draws its own
+    // corners and asks for their alpha to count.
+    // shortcut: the corners are see-through only in these four squares, so a
+    // snapped window stays rounded and Windows' shadow keeps its own shape.
+    pub(super) unsafe fn shape(&mut self) {
+        let (w, h, r) = (self.grid.w, self.grid.h, self.corner());
+        if self.shaped == (w, h, r) {
+            return;
+        }
+        self.shaped = (w, h, r);
+        let preference: i32 = i32::from(r > 0);
+        DwmSetWindowAttribute(self.hwnd, 33, (&raw const preference).cast(), 4);
+        let border: u32 = if r > 0 { 0xffff_fffe } else { 0xffff_ffff };
+        DwmSetWindowAttribute(self.hwnd, 34, (&raw const border).cast(), 4);
+        let region = CreateRectRgn(0, 0, r, r);
+        for (x, y) in [(w - r, 0), (0, h - r), (w - r, h - r)] {
+            let corner = CreateRectRgn(x, y, x + r, y + r);
+            CombineRgn(region, region, corner, RGN_OR);
+            DeleteObject(corner);
+        }
+        let blur = DWM_BLURBEHIND {
+            dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+            fEnable: i32::from(r > 0),
+            hRgnBlur: region,
+            fTransitionOnMaximized: 0,
+        };
+        DwmEnableBlurBehindWindow(self.hwnd, &blur);
+        DeleteObject(region);
+    }
+
     pub(super) fn glass_wanted(&self) -> bool {
         self.look.glass.unwrap_or_else(|| self.s.glass_enabled())
     }

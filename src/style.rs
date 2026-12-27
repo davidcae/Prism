@@ -100,9 +100,17 @@ impl Settings {
     pub fn native_blur(&self) -> bool {
         self.glass_enabled() && self.blur && !self.rose
     }
-    // The colour of every other Prism window, so it matches the bar: the tint,
-    // greyed a little under glass, and never so pale that white text is lost.
+    // Every other Prism window is a deep shade of the bar's colour, with its
+    // cards and sidebars a lighter one.
     pub fn surface(&self) -> [u8; 3] {
+        self.shade().map(|c| c / 4 + 8)
+    }
+    pub fn card(&self) -> [u8; 3] {
+        self.shade().map(|c| (c as u32 * 3 / 4) as u8)
+    }
+    // The tint, greyed a little under glass, and never so pale that white text
+    // on it is lost.
+    fn shade(&self) -> [u8; 3] {
         let grey = [72, 66, 76];
         std::array::from_fn(|k| {
             let c = if self.glass_enabled() {
@@ -324,9 +332,9 @@ mod tests {
             tint: [255, 250, 255],
             ..Default::default()
         };
-        assert_eq!(s.surface(), [110; 3]);
+        assert_eq!((s.surface(), s.card()), ([35; 3], [82; 3]));
         (s.tint, s.liquid_glass) = ([65, 32, 89], Some(false));
-        assert_eq!(s.surface(), [65, 32, 89]);
+        assert_eq!((s.surface(), s.card()), ([24, 16, 30], [48, 24, 66]));
     }
     #[test]
     fn rose_uses_icons_for_new_and_existing_layouts() {

@@ -595,17 +595,20 @@ impl Files {
         }
         solid(&mut im, g.w, [side, 0, g.w - side, g.h], pal.back);
         let panel = [g.px(8.), g.px(8.), side - g.px(12.), g.h - g.px(16.)];
-        // With glass on, the sidebar gets the bar's lit edge.
-        im.panel(
-            panel[0],
-            panel[1],
-            panel[2],
-            panel[3],
-            14. * k * g.round,
-            pal.ink,
-            0.055,
-            glass,
-        );
+        fill(&mut im, panel, 14. * k * g.round, pal.ink, 0.055);
+        // The files sit on a card of their own, like the large card in Home.
+        let top = g.px(82.);
+        let files = [
+            side + g.px(2.),
+            top,
+            g.w - side - g.px(10.),
+            g.h - top - g.px(8.),
+        ];
+        fill(&mut im, files, 14. * k * g.round, pal.ink, 0.04);
+        if !pal.light {
+            im.lit_edge(panel, 14. * k * g.round);
+            im.lit_edge(files, 14. * k * g.round);
+        }
         self.draw_side(&mut im, accent);
         self.draw_tabs(&mut im, accent);
         self.draw_toolbar(&mut im);
@@ -628,9 +631,9 @@ impl Files {
         }
 
         let status = [
-            side + g.px(14.),
-            g.h - g.px(28.),
-            g.w - side - g.px(28.),
+            side + g.px(18.),
+            g.h - g.px(33.),
+            g.w - side - g.px(36.),
             g.px(24.),
         ];
         if g.status {
@@ -681,6 +684,13 @@ impl Files {
             fill(&mut im, around, 6. * k * g.round, accent, 0.9);
             let inner = [around[0] + 1, around[1] + 1, around[2] - 2, around[3] - 2];
             fill(&mut im, inner, 5. * k * g.round, pal.field, 1.);
+        }
+        let corner = self.corner();
+        if corner > 0 {
+            if !pal.light {
+                im.lit_edge([0, 0, g.w, g.h], corner as f32);
+            }
+            im.round_corners(corner);
         }
         im
     }

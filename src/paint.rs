@@ -250,6 +250,53 @@ impl Image {
             }
         }
     }
+    // The lit border that sets a card or a sidebar apart, glass or solid.
+    pub(crate) fn lit_edge(&mut self, [x, y, w, h]: [i32; 4], r: f32) {
+        let (hw, hh) = (w as f32 / 2., h as f32 / 2.);
+        for j in 0..h {
+            for i in 0..w {
+                // Nothing is lit this far in, and cards can be most of a window.
+                if i > 24 && i < w - 24 && j > 24 && j < h - 24 {
+                    continue;
+                }
+                let (d, nx, ny) = liquid::edge(
+                    i as f32 + 0.5 - hw,
+                    j as f32 + 0.5 - hh,
+                    hw,
+                    hh,
+                    r.min(hw).min(hh),
+                );
+                let frame = (1.2 - d).clamp(0., 1.) * 0.14;
+                let light = frame + liquid::rim(nx, ny, d, 1.3);
+                if d > -0.5 && light > 0. {
+                    self.pixel(x + i, y + j, [255; 3], light.min(1.) * (d + 0.5).min(1.));
+                }
+            }
+        }
+    }
+    // Cuts the four corners round, leaving what is outside them see-through.
+    pub(crate) fn round_corners(&mut self, r: i32) {
+        // A window is drawn once before it has a size.
+        let (w, h) = (self.w, self.data.len() as i32 / 4 / self.w.max(1));
+        let r = r.min(w / 2).min(h / 2);
+        for j in 0..r {
+            for i in 0..r {
+                let (dx, dy) = ((r - i) as f32 - 0.5, (r - j) as f32 - 0.5);
+                let cover = (r as f32 - dx.hypot(dy) + 0.5).clamp(0., 1.);
+                for (x, y) in [
+                    (i, j),
+                    (w - 1 - i, j),
+                    (i, h - 1 - j),
+                    (w - 1 - i, h - 1 - j),
+                ] {
+                    let at = ((y * w + x) * 4) as usize;
+                    for v in &mut self.data[at..at + 4] {
+                        *v = (*v as f32 * cover) as u8;
+                    }
+                }
+            }
+        }
+    }
     pub(crate) fn panel(
         &mut self,
         x: i32,
@@ -1075,4 +1122,23 @@ pub fn motion_preview(fonts: &Fonts, apps: &[App]) {
         out.write_image_data(&rgb).unwrap();
     }
     out.finish().unwrap();
+}
+
+#[cfg(test)]
+mod corner_tests {
+    use super::Image;
+
+    #[test]
+    fn only_the_corners_are_cut_away() {
+        let mut image = Image::blank(40, 30);
+        image.data.fill(255);
+        image.round_corners(10);
+        let alpha = |x: usize, y: usize| image.data[(y * 40 + x) * 4 + 3];
+        assert_eq!(
+            (alpha(0, 0), alpha(39, 0), alpha(0, 29), alpha(39, 29)),
+            (0, 0, 0, 0)
+        );
+        assert_eq!((alpha(20, 0), alpha(0, 15), alpha(9, 9)), (255, 255, 255));
+        Image::blank(0, 0).round_corners(10);
+    }
 }

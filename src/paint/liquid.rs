@@ -355,12 +355,6 @@ pub(super) fn panel(im: &mut Image, x: i32, y: i32, w: i32, h: i32, r: f32, colo
             return false;
         };
         let from = (at.0 + x - still.origin.0, at.1 + y - still.origin.1);
-        // Dark panels take the bar's tint; a light one keeps its own colour.
-        let colour = if pale_colour(colour) {
-            colour
-        } else {
-            still.s.tint
-        };
         pane(im, &still.backdrop, &still.s, (x, y), from, w, h, r, colour);
         true
     })

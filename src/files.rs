@@ -277,6 +277,7 @@ struct Files {
     places: Vec<Place>,
     pins: Vec<PathBuf>,
     side_scroll: i32,
+    shaped: (i32, i32, i32),
     fixed: HashMap<PathBuf, Space>,
     crumbs: Vec<(Rect, Location)>,
     hover: Hit,
@@ -687,6 +688,7 @@ impl Files {
             places: places(&saved.pins, &saved.look),
             pins: saved.pins,
             side_scroll: 0,
+            shaped: (0, 0, 0),
             fixed: HashMap::new(),
             crumbs: Vec::new(),
             hover: Hit::None,
@@ -820,6 +822,7 @@ impl Files {
         if self.hwnd.is_null() {
             return;
         }
+        self.shape();
         let image = self.draw();
         let (w, h) = (self.grid.w, self.grid.h);
         FRAME.set(Some((image.data, w, h)));
@@ -1206,11 +1209,11 @@ impl Files {
     fn palette(&self) -> draw::Palette {
         let accent = self.look.accent.unwrap_or(self.s.style.accent);
         let mut palette = draw::palette(self.look.theme, accent);
-        // The dark theme takes the bar's colour, a shade deeper behind the files.
+        // The dark theme takes shades of the bar's colour, deepest behind the files.
         if self.look.theme == 0 {
             let surface = self.s.surface();
-            palette.back = surface.map(|c| (c as u32 * 3 / 4) as u8);
-            palette.field = surface;
+            palette.back = surface;
+            palette.field = self.s.card();
         }
         palette
     }

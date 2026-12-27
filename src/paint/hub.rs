@@ -425,8 +425,10 @@ pub fn render(s: &Settings, f: &Fonts, k: f32, data: &media::Data, hub: &Hub) ->
     let accent = readable(s.style.accent);
     let fg = [251, 249, 255];
     let muted = [203, 202, 214];
-    let panel = s.surface();
-    let box_at = |im: &mut Image, x, y, w, h, r: f32, c, a| {
+    // A deep window with solid cards on it, both shades of the bar's colour.
+    let back = s.surface();
+    let panel = s.card();
+    let box_at = |im: &mut Image, x, y, w, h, r: f32, c: [u8; 3], a| {
         // Only the window is glass. What sits on it is a plain fill.
         let window = h == 452;
         let glass = s.glass_enabled() && window;
@@ -434,12 +436,16 @@ pub fn render(s: &Settings, f: &Fonts, k: f32, data: &media::Data, hub: &Hub) ->
             0.9
         } else if window {
             1.
-        } else if h >= 395 && s.glass_enabled() {
-            0.14
         } else {
             a
         };
+        // The rail and the large cards: a soft lift and their own lit edge.
+        let large = !window && h >= 395;
+        let (c, alpha) = if large { (fg, 0.05) } else { (c, alpha) };
         im.panel(px(x), px(y), px(w), px(h), k * r, c, alpha, glass);
+        if large || (window && !glass) {
+            im.lit_edge([px(x), px(y), px(w), px(h)], k * r);
+        }
     };
     let icon_at =
         |im: &mut Image, t: &str, x, y, size, c| im.ink(&f.1, t, px(x), px(y), k * size, 1., c);
@@ -459,7 +465,7 @@ pub fn render(s: &Settings, f: &Fonts, k: f32, data: &media::Data, hub: &Hub) ->
         text(im, label, x, y, 17., if active { INK } else { fg });
     };
     let tab = hub.tab;
-    box_at(&mut im, 0, 0, 452, 452, 24., panel, 0.97);
+    box_at(&mut im, 0, 0, 452, 452, 24., back, 0.97);
     text(&mut im, NAMES[tab], 144, 24, 22., fg);
     icon_at(&mut im, "\u{e713}", 383, 23, 17., fg);
     icon_at(&mut im, "\u{e711}", 425, 23, 14., fg);
