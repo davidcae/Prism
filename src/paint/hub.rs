@@ -78,6 +78,16 @@ pub struct Hub {
     pub picking: Option<bool>,
     // Start is showing the power options.
     pub power: bool,
+    // Start's search box: showing its cursor, and whether all of it is selected.
+    pub focus: bool,
+    pub selected: bool,
+    // The user's files and folders, and those the query matches: their labels
+    // and paths, and which of them are folders.
+    pub files: Vec<crate::search::Item>,
+    pub found: Apps,
+    pub found_dirs: Vec<bool>,
+    pub scanning: Option<std::sync::mpsc::Receiver<Vec<crate::search::Item>>>,
+    pub scanned: Option<Instant>,
     pub pending: Option<std::sync::mpsc::Receiver<Apps>>,
     pub loaded: Option<Instant>,
     pub levels: Vec<f32>,
@@ -97,6 +107,22 @@ impl Hub {
         self.picking = None;
         self.power = false;
         self.pulse = None;
+        self.focus = false;
+        self.selected = false;
+        self.found.clear();
+        self.found_dirs.clear();
+        // The list of files is read again after a minute.
+        if tab == START
+            && !cfg!(test)
+            && self.scanning.is_none()
+            && self.scanned.is_none_or(|t| t.elapsed().as_secs() > 60)
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.scanning = Some(rx);
+            std::thread::spawn(move || {
+                let _ = tx.send(crate::search::scan(&crate::search::roots()));
+            });
+        }
         if tab == START
             && self.pending.is_none()
             && self.loaded.is_none_or(|t| t.elapsed().as_secs() > 60)
@@ -118,7 +144,44 @@ impl Hub {
         if !q.is_empty() {
             rows.sort_by_key(|r| !r.0.to_lowercase().starts_with(&q));
         }
+        // Apps first, then files and folders.
+        rows.extend(&self.found);
         rows
+    }
+    // How many of the results are apps.
+    fn app_count(&self) -> usize {
+        self.results().len() - self.found.len()
+    }
+    // Typing or pasting: only the first line, up to a sensible length. It takes
+    // the place of the text when that is selected.
+    pub fn insert(&mut self, text: &str) {
+        if std::mem::take(&mut self.selected) {
+            self.query.clear();
+        }
+        let room = 100usize.saturating_sub(self.query.chars().count());
+        let line = text.lines().next().unwrap_or_default();
+        self.query
+            .extend(line.chars().filter(|c| !c.is_control()).take(room));
+    }
+    pub fn erase(&mut self) {
+        if std::mem::take(&mut self.selected) {
+            self.query.clear();
+        } else {
+            self.query.pop();
+        }
+    }
+    // Matches the query against the files. Done on a change, not on each frame.
+    pub fn search(&mut self) {
+        let path = crate::search::path_matches(&self.query, 60);
+        let found: Vec<&crate::search::Item> = match &path {
+            Some(items) => items.iter().collect(),
+            None => crate::search::matches(&self.files, &self.query, 60),
+        };
+        self.found = found
+            .iter()
+            .map(|i| (format!("{}  \u{b7}  {}", i.name, i.folder), i.path.clone()))
+            .collect();
+        self.found_dirs = found.iter().map(|i| i.dir).collect();
     }
     pub fn pins(&self, s: &Settings) -> Apps {
         s.pins
@@ -315,6 +378,24 @@ fn fit(f: &Fonts, t: &str, size: f32, max: f32) -> String {
         out.push(c);
     }
     out
+}
+// Like fit, but keeps the end, where the typing happens.
+fn tail(f: &Fonts, t: &str, size: f32, max: f32) -> String {
+    let font = f.0.as_scaled(size);
+    let advance = |c| font.h_advance(font.glyph_id(c));
+    if t.chars().map(advance).sum::<f32>() <= max - 8. {
+        return t.into();
+    }
+    let mut width = advance('…');
+    let mut start = t.len();
+    for (at, c) in t.char_indices().rev() {
+        width += advance(c);
+        if width > max - 8. {
+            break;
+        }
+        start = at;
+    }
+    format!("…{}", &t[start..])
 }
 thread_local! {static ICONS:std::cell::RefCell<std::collections::BTreeMap<(String,i32),Image>>=Default::default();}
 fn pin_icon(im: &mut Image, f: &Fonts, path: &str, x: i32, y: i32, d: i32) {
@@ -677,27 +758,43 @@ pub fn render(s: &Settings, f: &Fonts, k: f32, data: &media::Data, hub: &Hub) ->
             START => {
                 box_at(&mut im, 82, 62, 344, 42, 21., fg, 0.11);
                 icon_at(&mut im, "\u{e721}", 106, 83, 18., fg);
+                let empty = hub.query.is_empty();
+                let shown = if empty && !hub.focus {
+                    "Type to search".to_string()
+                } else {
+                    tail(f, &hub.query, 18., 275.)
+                };
+                let font = f.0.as_scaled(18.);
+                let wide: f32 = shown
+                    .chars()
+                    .map(|c| font.h_advance(font.glyph_id(c)))
+                    .sum();
+                if hub.selected && !empty {
+                    let w = wide as i32 + 8;
+                    box_at(&mut im, 254 - w / 2, 71, w, 24, 5., accent, 0.45);
+                }
                 text(
                     &mut im,
-                    &fit(
-                        f,
-                        if hub.query.is_empty() {
-                            "Type to search apps"
-                        } else {
-                            &hub.query
-                        },
-                        18.,
-                        275.,
-                    ),
+                    &shown,
                     254,
                     83,
                     18.,
-                    if hub.query.is_empty() { muted } else { fg },
+                    if empty && !hub.focus { muted } else { fg },
                 );
+                if hub.focus && !hub.selected {
+                    let x = 254 + (wide / 2.).round() as i32 + 1;
+                    box_at(&mut im, x, 73, 2, 20, 1., fg, 0.9);
+                }
                 let all = hub.all || !hub.query.is_empty();
                 text(
                     &mut im,
-                    if all { "All apps" } else { "Pinned" },
+                    if !hub.query.is_empty() {
+                        "Results"
+                    } else if all {
+                        "All apps"
+                    } else {
+                        "Pinned"
+                    },
                     134,
                     135,
                     18.,
@@ -716,10 +813,10 @@ pub fn render(s: &Settings, f: &Fonts, k: f32, data: &media::Data, hub: &Hub) ->
                     if list.is_empty() {
                         text(
                             &mut im,
-                            if hub.pending.is_some() {
-                                "Loading apps…"
+                            if hub.pending.is_some() || hub.scanning.is_some() {
+                                "Searching…"
                             } else {
-                                "No apps found"
+                                "Nothing found"
                             },
                             254,
                             245,
@@ -732,7 +829,14 @@ pub fn render(s: &Settings, f: &Fonts, k: f32, data: &media::Data, hub: &Hub) ->
                         if hub.index == i + hub.offset {
                             box_at(&mut im, 82, y - 16, 344, 32, 11., accent, 0.23);
                         }
-                        text(&mut im, &fit(f, label, 17., 309.), 254, y, 17., fg);
+                        let file = (i + hub.offset).checked_sub(hub.app_count());
+                        if let Some(&dir) = file.and_then(|n| hub.found_dirs.get(n)) {
+                            let glyph = if dir { "\u{e8b7}" } else { "\u{e8a5}" };
+                            icon_at(&mut im, glyph, 100, y, 15., fg);
+                            text(&mut im, &fit(f, label, 16., 290.), 264, y, 16., fg);
+                        } else {
+                            text(&mut im, &fit(f, label, 17., 309.), 254, y, 17., fg);
+                        }
                     }
                 } else {
                     let pins = hub.pins(s);
@@ -891,6 +995,22 @@ mod tests {
         assert_eq!(h.results()[0].1, "b");
         h.select(HOME);
         assert!(h.query.is_empty() && h.index == 0 && !h.all);
+    }
+    #[test]
+    fn the_search_box_pastes_one_line_and_replaces_a_selection() {
+        let mut h = Hub::default();
+        h.insert("ab\tc\nsecond line");
+        assert_eq!(h.query, "abc");
+        h.selected = true;
+        h.insert("new");
+        assert_eq!((h.query.as_str(), h.selected), ("new", false));
+        h.erase();
+        assert_eq!(h.query, "ne");
+        h.selected = true;
+        h.erase();
+        assert!(h.query.is_empty());
+        h.insert(&"x".repeat(500));
+        assert_eq!(h.query.len(), 100);
     }
     #[test]
     fn meter_interpolates_and_respects_disabled_motion() {

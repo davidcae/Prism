@@ -88,7 +88,7 @@ unsafe fn bytes(format: u32) -> Option<Vec<u8>> {
 }
 
 // Other programs watching the clipboard often hold it just after a copy.
-unsafe fn open(owner: HWND) -> bool {
+pub unsafe fn open(owner: HWND) -> bool {
     for _ in 0..8 {
         if OpenClipboard(owner) != 0 {
             return true;

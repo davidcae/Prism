@@ -15,7 +15,9 @@ file explorer, all customized from one Settings window.
 - **Liquid Glass or solid:** one switch for the whole of Prism, with your choice
   of tint, accent, size, spacing and motion.
 - **Your pins:** imports the apps pinned to your Windows taskbar.
-- **Prism Start:** opens with the Windows key, with search and power options.
+- **Prism Start:** opens with the Windows key. It searches your apps, files and
+  folders, opens a full path you paste, and has the power options. To search files it reads their names in
+  your user folders and keeps that list in memory only.
 - **Panels:** volume mixer with output and microphone choice, media controls,
   notifications, clipboard history, calendar and hidden tray icons.
 - **Prism Files:** a file explorer with tabs, search, previews, drive space, zip
@@ -24,7 +26,7 @@ file explorer, all customized from one Settings window.
 
 | Prism Start | Settings |
 | --- | --- |
-| ![Prism Start](docs/start.png) | ![Prism Settings](docs/settings.png) |
+| ![Searching in Prism Start](docs/start.png) | ![Prism Settings](docs/settings.png) |
 
 ![Prism Files](docs/files.png)
 

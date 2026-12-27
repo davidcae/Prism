@@ -859,6 +859,15 @@ impl Preferences {
             self.hub.pending = None;
             refresh = tab == START;
         }
+        if let Some(rx) = &self.hub.scanning
+            && let Ok(files) = rx.try_recv()
+        {
+            self.hub.files = files;
+            self.hub.scanned = Some(std::time::Instant::now());
+            self.hub.scanning = None;
+            self.hub.search();
+            refresh |= tab == START;
+        }
         let track = self.media.title != data.title
             || self.media.artist != data.artist
             || self.media.playing != data.playing
@@ -945,12 +954,14 @@ impl Preferences {
     pub unsafe fn start(&mut self, s: &Settings, f: &Fonts, search: bool) {
         if search && self.needs_media() && self.hub.tab == START {
             self.hub.all = true;
+            self.hub.focus = true;
             self.redraw(s, f);
             return;
         }
         self.panel(s, f, START);
         if search {
             self.hub.all = true;
+            self.hub.focus = true;
             self.present(s, f, true, true);
         }
     }
@@ -1088,6 +1099,7 @@ impl Preferences {
             ("activity", ACTIVITY, None, false),
             ("start", START, None, false),
             ("power", START, None, true),
+            ("search", START, None, false),
             ("mixer-devices", MIXER, None, false),
             ("mixer-picking", MIXER, Some(false), false),
         ];
@@ -1100,6 +1112,17 @@ impl Preferences {
             p.hub.tab = tab;
             p.hub.picking = picking;
             p.hub.power = power;
+            if name == "search" {
+                p.hub.query = "trip".into();
+                p.hub.focus = true;
+                p.hub.found = [
+                    ("Trip photos  \u{b7}  Pictures", "a"),
+                    ("trip plan.docx  \u{b7}  Documents", "b"),
+                ]
+                .map(|(a, b)| (a.into(), b.into()))
+                .into();
+                p.hub.found_dirs = vec![true, false];
+            }
             let mut frame = hub::render(s, f, 1., &p.media, &p.hub);
             frame.clone().save(&format!("target/{name}.png"));
             let mut found = Vec::new();
@@ -1368,7 +1391,11 @@ impl Preferences {
             self.settings(s, f);
             return false;
         }
-        if msg.message == WM_KEYDOWN && (key == VK_LEFT || key == VK_RIGHT) {
+        // While something is typed in Start, the arrows don't change pages.
+        if msg.message == WM_KEYDOWN
+            && (key == VK_LEFT || key == VK_RIGHT)
+            && (tab != START || self.hub.query.is_empty())
+        {
             self.navigate(s, f, (tab + if key == VK_LEFT { 7 } else { 1 }) % 8);
             return false;
         }
@@ -1412,19 +1439,50 @@ impl Preferences {
             return false;
         }
         if tab == START {
+            // Ctrl with Alt is AltGr, which types characters.
+            if msg.message == WM_KEYDOWN
+                && GetKeyState(VK_CONTROL as i32) < 0
+                && GetKeyState(VK_MENU as i32) >= 0
+                && matches!(key as u8, b'A' | b'C' | b'X' | b'V')
+            {
+                let had = self.hub.query.clone();
+                match key as u8 {
+                    b'A' => self.hub.selected = !had.is_empty(),
+                    b'C' => clipboard_write(h, &had),
+                    b'X' => {
+                        clipboard_write(h, &had);
+                        self.hub.query.clear();
+                        self.hub.selected = false;
+                    }
+                    _ => {
+                        if let Some(text) = clipboard_read(h) {
+                            self.hub.insert(&text);
+                        }
+                    }
+                }
+                self.hub.focus = true;
+                if self.hub.query != had {
+                    self.hub.offset = 0;
+                    self.hub.index = 0;
+                    self.hub.search();
+                }
+                self.redraw(s, f);
+                return false;
+            }
             if msg.message == WM_CHAR {
                 if key == VK_BACK {
-                    self.hub.query.pop();
+                    self.hub.erase();
                 } else if let Some(ch) = char::from_u32(msg.wParam as u32)
                     && !ch.is_control()
-                    && self.hub.query.len() < 100
                 {
-                    self.hub.query.push(ch);
+                    self.hub.insert(ch.encode_utf8(&mut [0; 4]));
                 } else {
                     return false;
                 }
+                self.hub.focus = true;
                 self.hub.offset = 0;
                 self.hub.index = 0;
+                self.hub.search();
                 self.redraw(s, f);
                 return false;
             }
@@ -1447,6 +1505,8 @@ impl Preferences {
             }
             if press && (82..426).contains(&x) && (62..105).contains(&y) {
                 self.hub.all = true;
+                self.hub.focus = true;
+                self.hub.selected = false;
                 self.hub.offset = 0;
                 self.hub.index = 0;
                 self.redraw(s, f);
@@ -1454,6 +1514,8 @@ impl Preferences {
             }
             if press && (315..427).contains(&x) && (116..153).contains(&y) {
                 self.hub.query.clear();
+                self.hub.selected = false;
+                self.hub.search();
                 self.hub.all = !all;
                 self.hub.offset = 0;
                 self.hub.index = 0;
@@ -1984,4 +2046,52 @@ fn mixer_list(hub: &hub::Hub, info: &media::Info) -> (usize, usize) {
         Some(false) => (info.outputs.len(), DEVICES),
         None => (info.channels.len(), APPS),
     }
+}
+
+// The text on the clipboard, for pasting into Start's search box.
+unsafe fn clipboard_read(owner: HWND) -> Option<String> {
+    use windows_sys::Win32::System::{DataExchange::*, Memory::*};
+    const UNICODE: u32 = 13;
+    if !crate::history::open(owner) {
+        return None;
+    }
+    let mut out = None;
+    let handle = GetClipboardData(UNICODE);
+    if !handle.is_null() {
+        let data = GlobalLock(handle).cast::<u16>();
+        if !data.is_null() {
+            let most = GlobalSize(handle) / 2;
+            let units = std::slice::from_raw_parts(data, most.min(4096));
+            let end = units.iter().position(|&c| c == 0).unwrap_or(units.len());
+            out = Some(String::from_utf16_lossy(&units[..end]));
+            GlobalUnlock(handle);
+        }
+    }
+    CloseClipboard();
+    out
+}
+
+// Copying nothing leaves the clipboard as it was.
+unsafe fn clipboard_write(owner: HWND, text: &str) {
+    use windows_sys::Win32::System::{DataExchange::*, Memory::*};
+    const UNICODE: u32 = 13;
+    if text.is_empty() || !crate::history::open(owner) {
+        return;
+    }
+    let units = wide(text);
+    let memory = GlobalAlloc(GMEM_MOVEABLE, units.len() * 2);
+    if !memory.is_null() {
+        let data = GlobalLock(memory);
+        if !data.is_null() {
+            std::ptr::copy_nonoverlapping(units.as_ptr(), data.cast(), units.len());
+            GlobalUnlock(memory);
+            EmptyClipboard();
+            if SetClipboardData(UNICODE, memory).is_null() {
+                GlobalFree(memory);
+            }
+        } else {
+            GlobalFree(memory);
+        }
+    }
+    CloseClipboard();
 }

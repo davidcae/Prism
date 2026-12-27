@@ -30,6 +30,7 @@ mod pins;
 mod power;
 mod previews;
 mod screens;
+mod search;
 mod shell;
 mod status;
 mod style;
