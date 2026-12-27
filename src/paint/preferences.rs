@@ -52,7 +52,8 @@ pub struct Preferences {
     left_anchor: bool,
     last_minute: u16,
     slide_dir: i32,
-    dragging_volume: bool,
+    // Which player slider is held: true for the playing app's.
+    dragging_volume: Option<bool>,
     home: Option<(i32, i32)>,
     page: usize,
     zoomed: bool,
@@ -872,7 +873,8 @@ impl Preferences {
             || self.media.artist != data.artist
             || self.media.playing != data.playing
             || self.media.timeline.is_some() != data.timeline.is_some()
-            || self.media.art.is_some() != data.art.is_some();
+            || self.media.art.is_some() != data.art.is_some()
+            || self.media.app != data.app;
         let audio = self.media.volume != data.volume || self.media.muted != data.muted;
         if tab == HOME {
             let mut t = SYSTEMTIME::default();
@@ -1073,6 +1075,7 @@ impl Preferences {
         };
         let mut sound = media::Data {
             volume: Some(66),
+            app: Some(("brave".into(), 40, false)),
             ..Default::default()
         };
         sound.info = std::sync::Arc::new(media::Info {
@@ -1100,6 +1103,7 @@ impl Preferences {
             ("start", START, None, false),
             ("power", START, None, true),
             ("search", START, None, false),
+            ("player", PLAYER, None, false),
             ("mixer-devices", MIXER, None, false),
             ("mixer-picking", MIXER, Some(false), false),
         ];
@@ -1373,8 +1377,10 @@ impl Preferences {
         let key = msg.wParam as u16;
         let press = msg.message == WM_LBUTTONDOWN;
         let drag = msg.message == WM_MOUSEMOVE && GetCapture() == h;
-        if msg.message == WM_LBUTTONUP && (self.dragging_volume || self.hub.mixer_drag.is_some()) {
-            self.dragging_volume = false;
+        if msg.message == WM_LBUTTONUP
+            && (self.dragging_volume.is_some() || self.hub.mixer_drag.is_some())
+        {
+            self.dragging_volume = None;
             self.hub.mixer_drag = None;
             ReleaseCapture();
             return false;
@@ -1592,14 +1598,26 @@ impl Preferences {
                 }
                 return false;
             }
-            if press && (104..width + 52).contains(&x) && (328..368).contains(&y)
-                || drag && self.dragging_volume
-            {
+            let over = |rows: std::ops::Range<i32>| {
+                press && (104..width + 52).contains(&x) && rows.contains(&y)
+            };
+            let slider = if over(328..368) {
+                Some(false)
+            } else if data.app.is_some() && over(420..442) {
+                Some(true)
+            } else {
+                self.dragging_volume.filter(|_| drag)
+            };
+            if let Some(app) = slider {
                 if let Some(feed) = feed {
-                    self.dragging_volume = true;
+                    self.dragging_volume = Some(app);
                     SetCapture(h);
                     let value = ((x - 110) * 100 / (width - 66)).clamp(0, 100) as u32;
-                    feed.volume(value);
+                    if app {
+                        feed.command(media::Command::AppVolume(value));
+                    } else {
+                        feed.volume(value);
+                    }
                 }
                 return false;
             }

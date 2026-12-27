@@ -89,30 +89,33 @@ fn bluetooth(info: &mut Info) {
         }
     }
 }
-unsafe fn process_name(pid: u32) -> String {
+// The name shown for a session's program, and its full path when it can be read.
+unsafe fn program(pid: u32) -> (String, String) {
     use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::*};
     if pid == 0 {
-        return "System sounds".into();
+        return ("System sounds".into(), String::new());
     }
     let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
     if h.is_null() {
-        return format!("Audio session {pid}");
+        return (format!("Audio session {pid}"), String::new());
     }
     let mut path = [0u16; 2048];
     let mut len = path.len() as u32;
     let ok = QueryFullProcessImageNameW(h, 0, path.as_mut_ptr(), &mut len);
     CloseHandle(h);
     if ok == 0 {
-        return format!("Audio session {pid}");
+        return (format!("Audio session {pid}"), String::new());
     }
     let path = String::from_utf16_lossy(&path[..len as usize]);
-    path.rsplit('\\')
+    let name = path
+        .rsplit('\\')
         .next()
         .unwrap_or(&path)
         .trim_end_matches(".exe")
-        .to_owned()
+        .to_owned();
+    (name, path)
 }
-unsafe fn sessions(device: &IMMDevice) -> Vec<(Channel, ISimpleAudioVolume)> {
+unsafe fn sessions(device: &IMMDevice) -> Vec<(Channel, ISimpleAudioVolume, String)> {
     let mut out = vec![];
     let Ok(list) = device
         .Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)
@@ -144,7 +147,7 @@ unsafe fn sessions(device: &IMMDevice) -> Vec<(Channel, ISimpleAudioVolume)> {
         if id.is_empty() {
             continue;
         }
-        let name = process_name(control.GetProcessId().unwrap_or(0));
+        let (name, path) = program(control.GetProcessId().unwrap_or(0));
         let level = (v.GetMasterVolume().unwrap_or(0.) * 100.).round() as u32;
         let muted = v.GetMute().is_ok_and(|v| v.as_bool());
         out.push((
@@ -155,12 +158,15 @@ unsafe fn sessions(device: &IMMDevice) -> Vec<(Channel, ISimpleAudioVolume)> {
                 muted,
             },
             v,
+            path,
         ));
     }
     out
 }
 pub enum Command {
     Volume(u32),
+    // The volume of the app that is playing.
+    AppVolume(u32),
     Seek(f64, String),
     Mixer(String, Option<u32>),
     // Makes a sound device the default for all apps.
@@ -177,6 +183,8 @@ pub struct Data {
     pub playing: bool,
     pub timeline: Option<Timeline>,
     pub art: Option<Arc<Vec<u8>>>,
+    // The playing app's own volume: name, level and whether it is muted.
+    pub app: Option<(String, u32, bool)>,
     pub levels: Vec<f32>,
     pub version: u64,
     pub info: Arc<Info>,
@@ -193,6 +201,46 @@ impl Timeline {
     pub fn elapsed(&self) -> f64 {
         (self.position + self.measured.elapsed().as_secs_f64() * self.rate).clamp(0., self.duration)
     }
+}
+// Whether an audio session's program is the one Windows names as playing, such
+// as "brave" and "Brave._crx_abc", or "Spotify" and "SpotifyAB.SpotifyMusic".
+// shortcut: Firefox gives an id that names no program, so it gets no slider.
+fn plays(source: &str, program: &str) -> bool {
+    let plain = |t: &str| {
+        t.chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_lowercase()
+    };
+    let program = plain(program);
+    !program.is_empty() && plain(source).contains(&program)
+}
+// Keeps the playing app's sessions and gives the name to show for it. A folder
+// named like the app wins over the program's name: Helium and others are all
+// "chrome.exe".
+fn keep_playing(
+    source: &str,
+    found: &mut Vec<(Channel, ISimpleAudioVolume, String)>,
+) -> Option<String> {
+    let app = source.split(['.', '_', '!']).next().unwrap_or_default();
+    let installed = |path: &str| in_folder(path, app);
+    if found.iter().any(|s| installed(&s.2)) {
+        found.retain(|s| installed(&s.2));
+        return Some(app.to_owned());
+    }
+    found.retain(|s| plays(source, &s.0.name));
+    found.first().map(|s| s.0.name.clone())
+}
+fn in_folder(path: &str, app: &str) -> bool {
+    app.len() >= 4
+        && path
+            .rsplit('\\')
+            .skip(1)
+            .any(|folder| folder.eq_ignore_ascii_case(app))
+}
+fn source(manager: &Manager) -> Option<String> {
+    let id = manager.GetCurrentSession().ok()?.SourceAppUserModelId();
+    Some(id.ok()?.to_string())
 }
 fn timeline(manager: &Manager, playing: bool) -> Option<Timeline> {
     let session = manager.GetCurrentSession().ok()?;
@@ -348,6 +396,16 @@ impl Feed {
                             mixer = sessions(&device);
                             info.channels = mixer.iter().map(|p| p.0.clone()).collect();
                         }
+                        data.app = None;
+                        if page == 1
+                            && let Some(playing) = manager.as_ref().and_then(source)
+                        {
+                            mixer = sessions(&device);
+                            let name = keep_playing(&playing, &mut mixer);
+                            data.app = name
+                                .zip(mixer.first())
+                                .map(|(name, (ch, ..))| (name, ch.level, ch.muted));
+                        }
                         volume = device.Activate(CLSCTX_ALL, None).ok();
                         meter = device.Activate(CLSCTX_ALL, None).ok();
                     }
@@ -434,7 +492,7 @@ impl Feed {
                         radio_time = None;
                     }
                     Ok(Command::Mixer(id, value)) => {
-                        if let Some((ch, v)) = mixer.iter_mut().find(|p| p.0.id == id) {
+                        if let Some((ch, v, _)) = mixer.iter_mut().find(|p| p.0.id == id) {
                             match value {
                                 Some(level) => {
                                     if v.SetMasterVolume(
@@ -459,6 +517,17 @@ impl Feed {
                             {
                                 *row = ch.clone();
                             }
+                            data.version += 1;
+                        }
+                    }
+                    Ok(Command::AppVolume(level)) => {
+                        // A browser can hold several sessions: set them all.
+                        let level = level.min(100);
+                        for (_, v, _) in &mixer {
+                            let _ = v.SetMasterVolume(level as f32 / 100., std::ptr::null());
+                        }
+                        if let Some(app) = &mut data.app {
+                            app.1 = level;
                             data.version += 1;
                         }
                     }
@@ -493,6 +562,52 @@ impl Feed {
     pub fn watch(&self, page: usize) {
         if self.page.replace(page) != page {
             self.command(Command::Page(page));
+        }
+    }
+}
+
+#[cfg(test)]
+mod app_volume_tests {
+    use super::{in_folder, plays};
+
+    #[test]
+    fn the_playing_app_is_matched_to_its_audio_session() {
+        assert!(plays("Brave", "brave"));
+        assert!(plays("Brave._crx_cinhimbnkkae", "brave"));
+        assert!(plays("MSEdge", "msedge"));
+        assert!(plays(
+            "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify",
+            "Spotify"
+        ));
+        assert!(plays("com.github.th-ch.youtube-music", "YouTube Music"));
+        assert!(!plays("Brave", "Discord"));
+        assert!(!plays("Brave", "System sounds"));
+        assert!(!plays("Brave", ""));
+        assert!(in_folder(r"C:\x\Helium\Application\chrome.exe", "Helium"));
+        assert!(!in_folder(
+            r"C:\Google\Chrome\Application\chrome.exe",
+            "Helium"
+        ));
+        assert!(!in_folder(r"C:\com\a.exe", "com"));
+    }
+
+    #[test]
+    #[ignore = "Uses whatever is playing on this PC"]
+    fn check_playing_app() {
+        unsafe {
+            use super::*;
+            let _ = RoInitialize(RO_INIT_MULTITHREADED);
+            let manager = Manager::RequestAsync().and_then(|op| op.join()).unwrap();
+            let id = source(&manager).expect("nothing is playing");
+            let all: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
+            let device = all.GetDefaultAudioEndpoint(eRender, eMultimedia).unwrap();
+            let mut found = sessions(&device);
+            let name = keep_playing(&id, &mut found);
+            println!("playing: {id}; shown as {name:?}, {} sessions", found.len());
+            for s in found {
+                println!("  {} at {}%", s.0.name, s.0.level);
+            }
         }
     }
 }

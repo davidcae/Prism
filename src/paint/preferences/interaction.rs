@@ -105,6 +105,7 @@ impl Preferences {
                 grid(center - 95, 370, 69, 52, 52, 52, 3, 1)
                     .or_else(|| hit(69, 328, 35, 40))
                     .or_else(|| hit(104, 328, width - 52, 40))
+                    .or_else(|| hit(104, 418, width - 52, 22).filter(|_| self.media.app.is_some()))
             }
             MIXER => match self.hub.picking {
                 // The back arrow's row, then one row for each device.

@@ -19,7 +19,8 @@ file explorer, all customized from one Settings window.
   folders, opens a full path you paste, and has the power options. To search files it reads their names in
   your user folders and keeps that list in memory only.
 - **Panels:** volume mixer with output and microphone choice, media controls,
-  notifications, clipboard history, calendar and hidden tray icons.
+  notifications, clipboard history, calendar and hidden tray icons. Now playing
+  also has a volume slider for just the app that is playing.
 - **Prism Files:** a file explorer with tabs, search, previews, drive space, zip
   and its own looks.
 - **Stays out of the way:** can hide itself, and hides over full-screen apps.

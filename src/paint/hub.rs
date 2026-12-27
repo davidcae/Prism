@@ -943,21 +943,17 @@ pub fn render(s: &Settings, f: &Fonts, k: f32, data: &media::Data, hub: &Hub) ->
         21.,
         fg,
     );
-    text(
-        &mut im,
-        &fit(
-            if data.artist.is_empty() {
-                "System audio"
-            } else {
-                &data.artist
-            },
-            16.,
-        ),
-        x,
-        285,
-        16.,
-        accent,
-    );
+    // Naming the app says what the lower slider changes.
+    let artist = if data.artist.is_empty() {
+        "System audio"
+    } else {
+        &data.artist
+    };
+    let line = match &data.app {
+        Some((name, ..)) => format!("{artist}  \u{b7}  {name}"),
+        None => artist.to_string(),
+    };
+    text(&mut im, &fit(&line, 16.), x, 285, 16., accent);
     icon_at(
         &mut im,
         if data.muted { "\u{e74f}" } else { "\u{e767}" },
@@ -967,6 +963,15 @@ pub fn render(s: &Settings, f: &Fonts, k: f32, data: &media::Data, hub: &Hub) ->
         fg,
     );
     box_at(&mut im, 110, 345, width - 66, 6, 3., fg, 0.19);
+    // Under the buttons: the playing app's volume, apart from the PC's.
+    if let Some((_, level, muted)) = &data.app {
+        let glyph = if *muted { "\u{e74f}" } else { "\u{e8d6}" };
+        icon_at(&mut im, glyph, 89, 428, 15., fg);
+        box_at(&mut im, 110, 425, width - 66, 6, 3., fg, 0.19);
+        let amount = (width - 66) * (*level).min(100) as i32 / 100;
+        box_at(&mut im, 110, 425, amount.max(1), 6, 3., accent, 1.);
+        box_at(&mut im, 103 + amount, 421, 14, 14, 7., [255; 3], 1.);
+    }
     box_at(&mut im, x - 23, 373, 46, 46, 15., accent, 1.);
     icon_at(&mut im, "\u{e892}", x - 69, 396, 21., fg);
     icon_at(
