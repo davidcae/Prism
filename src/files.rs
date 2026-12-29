@@ -1564,7 +1564,13 @@ pub unsafe fn run(s: Settings, fonts: paint::Fonts, folder: Option<PathBuf>) {
         ]
     });
 
-    // A folder, or a name such as "This PC".
+    // A folder, a name such as "This PC", or a file to show in its folder.
+    let file = folder.clone().filter(|f| f.is_file());
+    let folder = file
+        .as_ref()
+        .and_then(|f| f.parent())
+        .map(Path::to_path_buf)
+        .or(folder);
     let start = folder
         .map(|f| {
             let text = f.to_string_lossy().into_owned();
@@ -1587,6 +1593,9 @@ pub unsafe fn run(s: Settings, fonts: paint::Fonts, folder: Option<PathBuf>) {
     STATE.set(Some(state));
     with(|f| f.dress());
     with(|f| f.go(start, false));
+    if let Some(file) = file {
+        with(|f| f.tab_mut().wanted = vec![file]);
+    }
     let drop_target = actions::accept_drops(hwnd);
     let show = if saved.maximized {
         SW_SHOWMAXIMIZED
@@ -1613,6 +1622,20 @@ pub unsafe fn run(s: Settings, fonts: paint::Fonts, folder: Option<PathBuf>) {
         ShowWindow(hwnd, show);
     }
     SetForegroundWindow(hwnd);
+    let front = GetForegroundWindow();
+    if front != hwnd {
+        // Opened for another program's folder, Windows keeps us behind it
+        // unless we share that window's input for a moment.
+        use windows_sys::Win32::{
+            System::Threading::{AttachThreadInput, GetCurrentThreadId},
+            UI::WindowsAndMessaging::BringWindowToTop,
+        };
+        let other = GetWindowThreadProcessId(front, null_mut());
+        AttachThreadInput(GetCurrentThreadId(), other, 1);
+        SetForegroundWindow(hwnd);
+        BringWindowToTop(hwnd);
+        AttachThreadInput(GetCurrentThreadId(), other, 0);
+    }
     SetTimer(hwnd, WATCH_TIMER, 700, None);
 
     let mut msg: MSG = zeroed();

@@ -273,7 +273,10 @@ pub unsafe fn show(hwnd: HWND, p: POINT, s: &mut Settings, app: &App, fonts: &pa
                 .map(|p| std::path::PathBuf::from(p).join("Downloads"))
                 .as_deref(),
         ),
-        9 => shortcut(b'E'),
+        9 => {
+            crate::redirect::let_one_through();
+            shortcut(b'E');
+        }
         7 | 8 => {
             for a in windows {
                 if IsWindow(a.hwnd) != 0 {

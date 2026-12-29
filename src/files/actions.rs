@@ -524,9 +524,16 @@ impl Files {
                 self.hidden = !self.hidden;
                 self.arrange();
             }
-            EXPLORER => out.extend(
-                folder.map(|p| Effect::Run("explorer.exe", p.to_string_lossy().into_owned())),
-            ),
+            EXPLORER => {
+                // The bar would otherwise bring this window straight back.
+                let bar = FindWindowW(wide("PrismGlassTaskbar").as_ptr(), null());
+                if !bar.is_null() {
+                    PostMessageW(bar, crate::ALLOW_EXPLORER, 0, 0);
+                }
+                out.extend(
+                    folder.map(|p| Effect::Run("explorer.exe", p.to_string_lossy().into_owned())),
+                )
+            }
             TERMINAL => {
                 out.extend(folder.map(|p| Effect::Run("wt.exe", p.to_string_lossy().into_owned())))
             }

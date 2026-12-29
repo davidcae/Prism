@@ -29,6 +29,7 @@ mod panels;
 mod pins;
 mod power;
 mod previews;
+mod redirect;
 mod screens;
 mod search;
 mod shell;
@@ -49,6 +50,8 @@ pub(crate) const OPEN_CLIPBOARD: u32 = WM_APP + 36;
 pub(crate) const OPEN_NOTICES: u32 = WM_APP + 37;
 const OPEN_BEHAVIOR: u32 = WM_APP + 38;
 const OPEN_CALENDAR: u32 = WM_APP + 39;
+// Prism Files asked for Windows' own explorer.
+pub(crate) const ALLOW_EXPLORER: u32 = WM_APP + 40;
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
@@ -999,6 +1002,9 @@ unsafe fn run_bar(
     }
     let mut hide = behavior::AutoHide::default();
     let mut tooltip = paint::tooltip::Tooltip::default();
+    if primary {
+        redirect::start();
+    }
     let mut keys = keyboard::Navigation::new(hwnd, primary);
     let mut indicators = status::Feed::new(hwnd);
     let mut clicked = None;
@@ -1375,6 +1381,7 @@ unsafe fn run_bar(
                 tools::drop_files(msg.wParam as HDROP, &mut s);
                 refresh = true;
             }
+            ALLOW_EXPLORER => redirect::let_one_through(),
             n if n == WM_APP + 19 => tray::open(hwnd, &l, &s, &fonts),
             tray::UNAVAILABLE => match tray::fallback(hwnd, &s, &fonts) {
                 1 => shell.reveal(),
